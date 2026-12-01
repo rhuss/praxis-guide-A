@@ -1,0 +1,4 @@
+= Authorize models, tools, and resources
+:guide-no-sources:
+
+// STUB

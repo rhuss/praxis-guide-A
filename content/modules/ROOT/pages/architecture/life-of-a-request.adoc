@@ -1,0 +1,4 @@
+= Life of a request
+:guide-no-sources:
+
+// STUB

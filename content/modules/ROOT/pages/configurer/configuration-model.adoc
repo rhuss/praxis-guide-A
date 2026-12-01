@@ -1,0 +1,4 @@
+= The configuration model
+:guide-no-sources:
+
+// STUB

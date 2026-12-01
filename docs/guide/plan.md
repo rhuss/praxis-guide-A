@@ -23,7 +23,9 @@
 | policy | v0.7.0 | 156d253ef7d93a163c92493b40ff38aa743ffd96 |
 | grid | v0.3.2 | fce66e6e083dbf8aed0142fb629c51aeb57f0565 |
 
-- Baseline values available to pages (never type versions or commits): `praxis-repo`, `praxis-commit`, `praxis-commit-short`, `praxis-blob`, `praxis-tree`, `praxis-version`, `ai-repo`, `ai-commit`, `ai-commit-short`, `ai-blob`, `ai-tree`, `ai-version`, `policy-repo`, `policy-commit`, `policy-commit-short`, `policy-blob`, `policy-tree`, `policy-version`, `grid-repo`, `grid-commit`, `grid-commit-short`, `grid-blob`, `grid-tree`, `grid-version`, `praxis-ai-core-repo`, `praxis-ai-core-commit`, `praxis-ai-core-commit-short`, `praxis-ai-core-blob`, `praxis-ai-core-tree`, `praxis-ai-core-version`, `baseline-date`, `baseline-sources`.
+- Baseline values available to pages (never type versions or commits): `praxis-repo`, `praxis-commit`, `praxis-commit-short`, `praxis-blob`, `praxis-tree`, `praxis-version`, `praxis-ppe-version`, `ai-repo`, `ai-commit`, `ai-commit-short`, `ai-blob`, `ai-tree`, `ai-version`, `ai-ppe-version`, `ai-experimental-image`, `policy-repo`, `policy-commit`, `policy-commit-short`, `policy-blob`, `policy-tree`, `policy-version`, `grid-repo`, `grid-commit`, `grid-commit-short`, `grid-blob`, `grid-tree`, `grid-version`, `praxis-ai-core-repo`, `praxis-ai-core-commit`, `praxis-ai-core-commit-short`, `praxis-ai-core-blob`, `praxis-ai-core-tree`, `praxis-ai-core-version`, `baseline-date`, `baseline-sources`.
+- Name the experimental image as `{ai-experimental-image}` and the embedded policy engines as `{praxis-ppe-version}` and `{ai-ppe-version}`. Never type these versions.
+- Never use the phrases `production-ready` or `generally available`, including in negations. Say `lab-only` or `technical preview` instead.
 - Change requests documented as experimental: none.
 - Personas and their entry pages: developer (`developer/index`), configurer (`configurer/index`), admin (`admin/index`).
 - Sections and voices: overview `concepts`, architecture `concepts`, developer `technical`, configurer `technical`, admin `technical`, reference `reference`.
@@ -106,7 +108,7 @@
 **Path:** `content/modules/ROOT/pages/index.adoc`
 **Outline:** Follows `overview-contract.md`. Outcome first, one definition per component (Praxis, Praxis AI, the Policy Engine, AGN), how they fit and why run them together, the stack diagram, the ways to run the guide (First run, AI gateway, multi-region), status and limits (pre-v1, alpha, technical preview, independent releases, release skew), and one entry per persona. Ends with the baseline note.
 **Facts to verify:** Praxis definition `praxis:README.md`; AI definition `ai:README.md`; policy definition `policy:README.md`; AGN definition `grid:README.md`; AI built on Praxis `ai:README.md` section "Praxis AI and Praxis"; AI image embeds Praxis `f6659c8a` and Policy Engine 0.7.0 `ai:Cargo.lock:4035-4037` and `ai:Cargo.toml:132`; standalone Praxis 0.8.0 embeds Policy Engine 0.6.0 `praxis:Cargo.toml:77`; policy runs in process `praxis-ai-core:docs/filters/http/security/policy.md`; statuses `praxis:SECURITY.md`, `ai:README.md`, `grid:docs/technical-preview-scope.md`.
-**Content rules:** require `include::(ROOT:)?partial\$baseline-note\.adoc\[\]`; require `xref:overview/first-run.adoc`; require `xref:developer/index.adoc`, `xref:configurer/index.adoc`, `xref:admin/index.adoc`; forbid `\bdocker\b`; forbid `production-ready`.
+**Content rules:** require `include::(ROOT:)?partial\$baseline-note\.adoc\[\]`; require `image::praxis-stack.svg`; require `xref:overview/first-run.adoc`; require `xref:developer/index.adoc`, `xref:configurer/index.adoc`, `xref:admin/index.adoc`; forbid `\bdocker\b`.
 **Prerequisites:** none.
 **Steps:** follow `page-procedure.md`. Add the global rules too: for glob `content/modules/ROOT/pages/**/*.adoc`, forbid `\bdocker\s+(run|pull|network|rm|exec)\b` and forbid `[—–]`.
 
@@ -190,7 +192,7 @@
 **Path:** `content/modules/ROOT/pages/architecture/policy-evaluation.adoc`
 **Outline:** Explain the policy filter's order of work: identity, authorization, delegation, data controls, audit; fail-closed defaults; compiled-in versus configured. State the version split: AI image 0.7.0, standalone proxy 0.6.0.
 **Facts to verify:** policy filter `praxis-ai-core:docs/filters/http/security/policy.md`; engine overview and pipeline `policy:docs/content/overview.md`, `policy:docs/content/pipeline.md`; APL overview `policy:docs/content/apl/index.md`; delegation `policy:docs/content/identity-delegation.md`; auditing `policy:docs/content/auditing.md`; taint `policy:docs/content/apl/tainting.md`; versions `ai:Cargo.toml:132`, `praxis:Cargo.toml:77`.
-**Content rules:** require `{policy-version}`; require `0.6.0`; require `xref:../configurer/policy-model.adoc`.
+**Content rules:** require `{policy-version}`; require `{praxis-ppe-version}`; require `{ai-ppe-version}`; require `xref:../configurer/policy-model.adoc`.
 **Prerequisites:** none.
 **Steps:** follow `page-procedure.md`.
 
@@ -286,7 +288,7 @@
 **Path:** `content/modules/ROOT/pages/developer/tools-and-agents.adoc`
 **Outline:** Tool calls, MCP, the agentic loop, and A2A from the client's side: what the client sends, what the gateway executes or forwards, and what the client tracks.
 **Facts to verify:** agentic loop `ai:docs/filters/agents/openai_agentic_loop.md`; MCP `ai:docs/filters/agents/mcp.md`; MCP connector `ai:docs/filters/agents/openai_mcp_connector.md`; A2A `ai:docs/filters/agents/a2a.md`; agent protocols `ai:docs/architecture/agentic-protocols.md`; feature gates `ai:docs/features.md`.
-**Content rules:** require `0.13.0-experimental`; require `[WARNING]`; require `xref:../configurer/state-tools.adoc`.
+**Content rules:** require `\{ai-experimental-image\}`; require `[WARNING]`; require `xref:../configurer/state-tools.adoc`.
 **Prerequisites:** experimental AI image or source build with the agentic and MCP groups.
 **Steps:** follow `page-procedure.md`.
 
@@ -298,7 +300,7 @@
 **Path:** `content/modules/ROOT/pages/developer/conversation-state.adoc`
 **Outline:** Continue a conversation with gateway-managed state, what the storage mode changes, what happens on retention limits or a backend switch. Lab-only warning.
 **Facts to verify:** Conversations `ai:docs/filters/agents/openai_conversations.md`; store `ai:docs/filters/agents/openai_responses_store.md`; rehydrate `ai:docs/filters/agents/openai_responses_rehydrate.md`; store architecture `ai:docs/architecture/response-store.md`; lab limit `ai:docs/guides/managed-responses.md:39`; feature gates `ai:docs/features.md`.
-**Content rules:** require `0.13.0-experimental`; require `[WARNING]`; require `lab`; forbid `production-ready`.
+**Content rules:** require `\{ai-experimental-image\}`; require `[WARNING]`; require `lab`; forbid `production-ready`.
 **Prerequisites:** experimental AI image with a store backend.
 **Steps:** follow `page-procedure.md`.
 
@@ -394,7 +396,7 @@
 **Path:** `content/modules/ROOT/pages/configurer/state-tools.adoc`
 **Outline:** Enable response store, Conversations, the agentic loop, MCP, and A2A, with storage, execution, and resource boundaries. Lab-only warning and cost of each switch.
 **Facts to verify:** store architecture `ai:docs/architecture/response-store.md`; Conversations `ai:docs/filters/agents/openai_conversations.md`; agentic loop `ai:docs/filters/agents/openai_agentic_loop.md`; MCP `ai:docs/filters/agents/mcp.md`; A2A `ai:docs/filters/agents/a2a.md`; lab limit `ai:docs/guides/managed-responses.md:39`; feature gates `ai:docs/features.md`.
-**Content rules:** require `0.13.0-experimental`; require `[WARNING]`; require `lab`; forbid `production-ready`.
+**Content rules:** require `\{ai-experimental-image\}`; require `[WARNING]`; require `lab`; forbid `production-ready`.
 **Prerequisites:** experimental AI image with a store backend.
 **Steps:** follow `page-procedure.md`.
 
@@ -514,7 +516,7 @@
 **Path:** `content/modules/ROOT/pages/admin/deploy-gateway.adoc`
 **Outline:** Choose the standard or experimental artifact and tag, mount the gateway configuration, start it, check health, and send a first request. State the embedded Praxis snapshot and Policy Engine version, the alpha status, and what health checks verify.
 **Facts to verify:** quickstart `ai:docs/getting-started/quickstart.md`; image tags and profiles `ai:docs/developing/release.md`; feature gates `ai:docs/features.md`; embedded versions `ai:Cargo.lock:4035-4037`, `ai:Cargo.toml:132`; classification `ai:docs/architecture/ai-inference.md`.
-**Content rules:** require `{ai-version}`; require `{praxis-ai-core-commit-short}`; require `0.13.0-experimental`; require `[WARNING]`; require `podman`; forbid `\bdocker\b`.
+**Content rules:** require `{ai-version}`; require `{praxis-ai-core-commit-short}`; require `\{ai-experimental-image\}`; require `[WARNING]`; require `podman`; forbid `\bdocker\b`.
 **Prerequisites:** none; the page deploys the gateway.
 **Steps:** follow `page-procedure.md`. Translate commands to podman.
 
@@ -562,7 +564,7 @@
 **Path:** `content/modules/ROOT/pages/admin/persistence.adoc`
 **Outline:** PostgreSQL or SQLite for gateway-managed state, ownership, retention, backup, and restore. Which failures lose state and which only lose availability. Lab-only warning.
 **Facts to verify:** store architecture `ai:docs/architecture/response-store.md`; retained payload `ai:docs/architecture/responses-retained-payload.md`; schema migration `ai:docs/operations/store/schema-migration.md`; lab limit `ai:docs/guides/managed-responses.md:39`; feature gates `ai:docs/features.md`; store filter `ai:docs/filters/agents/openai_responses_store.md`.
-**Content rules:** require `0.13.0-experimental`; require `[WARNING]`; require `lab`; forbid `production-ready`.
+**Content rules:** require `\{ai-experimental-image\}`; require `[WARNING]`; require `lab`; forbid `production-ready`.
 **Prerequisites:** experimental AI image with a store backend.
 **Steps:** follow `page-procedure.md`.
 

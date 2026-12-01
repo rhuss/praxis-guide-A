@@ -1,0 +1,4 @@
+= Gateway configuration guide
+:guide-no-sources:
+
+// STUB

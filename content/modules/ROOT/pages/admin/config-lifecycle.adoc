@@ -1,0 +1,4 @@
+= Configuration lifecycle
+:guide-no-sources:
+
+// STUB

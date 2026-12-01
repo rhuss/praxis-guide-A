@@ -1,0 +1,4 @@
+= Choose your deployment shape
+:guide-no-sources:
+
+// STUB

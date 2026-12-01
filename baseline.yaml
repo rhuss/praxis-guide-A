@@ -7,12 +7,15 @@ sources:
   commit: c3d2ae3628cf3167780e58c5e8b38580d0241399
   attributes:
     version: 0.8.0
+    ppe-version: "0.6.0"
 - id: ai
   repo: https://github.com/praxis-proxy/ai
   ref: v0.13.0
   commit: 4581abd027f36e9223792f75ea4ec0e5fc1e14ad
   attributes:
     version: 0.13.0
+    ppe-version: "0.7.0"
+    experimental-image: "0.13.0-experimental"
 - id: policy
   repo: https://github.com/praxis-proxy/policy
   ref: v0.7.0

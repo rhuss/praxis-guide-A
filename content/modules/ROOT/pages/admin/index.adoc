@@ -1,0 +1,4 @@
+= Platform administration guide
+:guide-no-sources:
+
+// STUB

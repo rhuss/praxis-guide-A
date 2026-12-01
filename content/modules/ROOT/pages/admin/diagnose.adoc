@@ -1,0 +1,4 @@
+= Diagnose a failing gateway
+:guide-no-sources:
+
+// STUB

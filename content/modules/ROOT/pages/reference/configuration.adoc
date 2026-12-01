@@ -1,0 +1,4 @@
+= Configuration quick reference
+:guide-no-sources:
+
+// STUB

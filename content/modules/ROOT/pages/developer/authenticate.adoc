@@ -1,0 +1,4 @@
+= Authenticate clients and callers
+:guide-no-sources:
+
+// STUB

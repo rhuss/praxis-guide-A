@@ -1,0 +1,4 @@
+= First run
+:guide-no-sources:
+
+// STUB

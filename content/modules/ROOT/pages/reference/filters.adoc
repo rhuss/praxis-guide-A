@@ -1,0 +1,4 @@
+= Filter catalog
+:guide-no-sources:
+
+// STUB

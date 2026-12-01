@@ -1,0 +1,4 @@
+= Coding harnesses
+:guide-no-sources:
+
+// STUB

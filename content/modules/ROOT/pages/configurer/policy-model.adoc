@@ -1,0 +1,4 @@
+= The policy model and a first policy
+:guide-no-sources:
+
+// STUB

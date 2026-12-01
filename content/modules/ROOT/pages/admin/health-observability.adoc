@@ -1,0 +1,4 @@
+= Health, admin endpoints, and observability
+:guide-no-sources:
+
+// STUB
