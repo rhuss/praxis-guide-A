@@ -1,4 +1,179 @@
 = Routing and backend selection
-:guide-no-sources:
 
-// STUB
+// Sources:
+// praxis:docs/filters/http/traffic_management/router.md:6
+// praxis:docs/filters/http/traffic_management/router.md:10
+// praxis:docs/filters/http/traffic_management/router.md:12
+// praxis:docs/filters/http/traffic_management/router.md:14
+// praxis:docs/filters/http/traffic_management/router.md:16
+// praxis:docs/filters/http/traffic_management/router.md:24-29
+// praxis:docs/filters/http/traffic_management/router.md:34
+// praxis:docs/filters/http/traffic_management/load_balancer.md:6
+// praxis:docs/filters/http/traffic_management/load_balancer.md:10
+// praxis:docs/filters/http/traffic_management/load_balancer.md:25
+// praxis:docs/filters/http/traffic_management/load_balancer.md:34-42
+// praxis:docs/filters/http/traffic_management/load_balancer.md:43-47
+// praxis:docs/filters/http/traffic_management/load_balancer.md:58-61
+// praxis:docs/filters/http/traffic_management/load_balancer.md:70
+// praxis:docs/filters/http/traffic_management/load_balancer.md:75
+// praxis:docs/filters/http/traffic_management/load_balancer.md:79
+// praxis:docs/filters/http/traffic_management/endpoint_selector.md:6-14
+// praxis:docs/operating/load-balancing.md:3-7
+// praxis:docs/operating/load-balancing.md:11-18
+// praxis:docs/operating/load-balancing.md:30-38
+// praxis:docs/operating/load-balancing.md:58-64
+// praxis:docs/operating/load-balancing.md:84-92
+// praxis:docs/operating/load-balancing.md:118-133
+// praxis:docs/operating/load-balancing.md:186-191
+// praxis:docs/operating/load-balancing.md:248-270
+// praxis:docs/operating/load-balancing.md:312-328
+// praxis:docs/operating/load-balancing.md:364-365
+// praxis:docs/operating/load-balancing.md:481-498
+// praxis:docs/operating/load-balancing.md:540-541
+// praxis:docs/operating/health-checking.md:3-6
+// praxis:docs/operating/health-checking.md:8-18
+// praxis:docs/operating/health-checking.md:20-24
+// praxis:docs/operating/health-checking.md:157-161
+// praxis:docs/operating/health-checking.md:182-186
+// praxis:docs/operating/health-checking.md:227-236
+// praxis:docs/operating/health-checking.md:278-286
+// praxis:docs/operating/health-checking.md:288-312
+// praxis:docs/architecture/connection-lifecycle.md:50-51
+// ai:docs/filters/routing/model_to_header.md:6-10
+// ai:docs/filters/routing/model_to_header.md:22
+// ai:docs/filters/routing/intelligent_route.md:7-9
+// ai:docs/filters/routing/intelligent_route.md:38-40
+// ai:docs/filters/routing/intelligent_route.md:137-142
+// ai:docs/filters/routing/intelligent_route.md:651-658
+// ai:docs/filters/routing/provider_route.md:6
+// ai:docs/filters/routing/provider_route.md:10
+// ai:docs/filters/routing/model_to_provider.md:6
+// ai:docs/filters/routing/model_to_provider.md:10
+// ai:docs/filters/routing/model_to_provider.md:12
+// ai:docs/filters/routing/model_to_provider.md:14
+// ai:docs/filters/routing/model_to_provider.md:18
+// ai:docs/filters/routing/model_to_provider.md:33
+// ai:docs/filters/apis/openai_responses_model_rewrite.md:6
+// ai:docs/filters/apis/openai_responses_model_rewrite.md:14
+// ai:docs/filters/apis/openai_responses_model_rewrite.md:16
+// ai:docs/filters/apis/openai_responses_model_rewrite.md:22-27
+// ai:docs/architecture/routing-facts.md:8-14
+// ai:docs/architecture/routing-facts.md:26-27
+// ai:docs/architecture/routing-facts.md:31-39
+// ai:docs/architecture/routing-facts.md:54-60
+// ai:docs/architecture/ai-inference.md:161-166
+// ai:docs/guides/routing.md:3-5
+// ai:docs/guides/routing.md:46
+// ai:docs/guides/routing.md:48-51
+
+Routing in Praxis happens in two stages.
+A cluster-selecting filter decides which group of backends serves the request, and the load balancer decides which endpoint inside that group receives it.
+Praxis AI adds filters that derive routing facts and select a cluster from them, but the split between cluster choice and endpoint choice stays the same.
+
+== The core path: a cluster, then an endpoint
+
+The `router` filter routes requests to clusters by path prefix and host header, and a route can also restrict the match with request headers.
+A route sets exactly one of `path` or `path_prefix`, and the longest matching prefix wins.
+A route without `host` matches any host, and header restrictions use AND semantics with case-sensitive matching.
+When an earlier filter such as `path_rewrite` or `url_rewrite` set `rewritten_path`, the router matches the rewritten path instead of the original request path.
+The router writes `ctx.cluster` and does not pick an endpoint or forward the request.
+
+The `load_balancer` filter reads `ctx.cluster`, selects an endpoint from that cluster, and writes `ctx.upstream`.
+By default the cluster comes from a preceding cluster-selecting filter (`cluster_source: router`); with the `upstream-binding` build feature, `cluster_source: bound_upstream` resolves the frozen logical binding instead.
+When an earlier filter already set `ctx.upstream`, the load balancer skips selection and overwrites neither the upstream nor `ctx.cluster`.
+
+The header match sees the request as earlier filters in the pipeline left it.
+A header that an earlier filter added matches by its new value, and a header that an earlier filter removed no longer matches, so a classifier can promote a fact to a header and route on it.
+If earlier filters gave a routed header two different values, the request fails instead of routing on a guess.
+`host` is always read from the request as received.
+
+The `endpoint_selector` filter covers a narrower case.
+It selects an upstream endpoint from a header set by a trusted pre-read mutation and deliberately ignores client-supplied header values to prevent SSRF.
+The resolved value must be a single `host:port` authority.
+
+== Endpoint selection and health
+
+Each cluster chooses its load-balancing strategy independently, and the default is `round_robin`.
+The four strategies the load-balancing documentation describes are round robin, least connections, P2C, and consistent hash.
+
+Round robin cycles through endpoints in a fixed order, and each endpoint receives traffic proportional to its weight.
+Least connections routes each request to the endpoint with the fewest active in-flight requests, and a tie goes to the higher-weight endpoint.
+P2C samples two random endpoints and picks the one with fewer in-flight requests, which keeps selection cost constant as the pool grows.
+Consistent hash hashes a stable request attribute to the same endpoint; the URI path is the default key and a configured request header can replace it.
+Weights are relative integers with a minimum of 1, and every strategy respects them.
+
+All strategies are health-aware: the load balancer filters the endpoint list before selection when health state is available.
+Active health checks run per cluster, and only clusters with a `health_check` block are monitored.
+A cluster without a health check block is always considered healthy.
+HTTP probes request a path and compare the response status, TCP probes open a connection, and gRPC probes call the health service.
+Consecutive successes and failures against configurable thresholds move an endpoint between healthy and unhealthy.
+Passive checks reuse real request outcomes: a 5xx status or a failed connection counts as a failure, and any status below 500 counts as a success.
+When every endpoint in a cluster is unhealthy, the load balancer enters panic mode, ignores health state, and routes to all endpoints with the configured strategy.
+Panic mode ends when health checks recover at least one endpoint.
+Without health checks configured, all endpoints are always considered available.
+
+Retries belong to the cluster.
+When no retry policy is set, the legacy behavior retries connect failures for idempotent methods, with 3 attempts and a 64 KiB body.
+`retry_policy.allow_non_idempotent` extends retries to POST and PATCH when it is set.
+Endpoint reselection on retry is enabled only for a configured retry policy; the legacy default retries the same endpoint.
+A route can also carry a per-route retry policy that overrides the cluster policy.
+
+The load balancer reads the cluster's connection settings as well:
+
+- `connection_timeout_ms` bounds the TCP handshake, and `total_connection_timeout_ms` bounds TCP and TLS together.
+- `read_timeout_ms` and `write_timeout_ms` bound each read and write on an established connection.
+- `idle_timeout_ms` closes pooled connections that have been idle for too long.
+- `max_connections` caps concurrent in-flight requests, and excess requests receive 503.
+- `tls` enables upstream TLS and carries the CA, client certificate, SNI, and verification settings.
+
+All these fields are optional, and omitted fields use Pingora's built-in defaults.
+
+== AI provider routing
+
+Praxis AI adds filters that turn AI request facts into cluster selection before the load balancer runs.
+The routing path selects the endpoint and can rewrite the model string; it does not translate the protocol.
+The two-stage split still holds: an AI selector writes the cluster, and the load balancer picks the endpoint and owns health checks and retries.
+
+The selectors read a small allowlist of request facts.
+The allowlist covers the promoted model header, the MCP method and tool name, and a client-owned session key that only selects affinity.
+A raw client header is never a fact, and a producer removes a client-supplied copy before it writes the promoted value.
+
+`model_to_header` promotes the body `model` field to a request header, `X-Model` by default, and publishes the same value as `model_to_header.model` metadata.
+It refuses a body that repeats its top-level `model` with HTTP 400 before anything is promoted.
+
+`intelligent_route` selects an upstream cluster for an inference model or MCP tool from a validated routing snapshot, and it runs after request classification and before `load_balancer`.
+MCP tool lookup takes precedence over the model header, and only a `tools/call` message routes, with a valid `mcp.name`.
+Otherwise the filter matches `inference_model` candidates by the promoted model header.
+It selects a cluster, not an endpoint within that cluster.
+A versioned overlay can attach a provider profile with `api_format`, `path`, and `target_model`; the supported formats are `openai-chat` and `messages`.
+
+`provider_route` is the provider-side counterpart.
+It maps an authenticated edge selection to a provider-local backend cluster by exact candidate, model, and path, and it removes the `x-ai-routing-*` peer fields before the backend hop.
+It requires downstream mTLS and a preceding `peer_identity_trust` filter, because a client must not assert a routing selection directly.
+
+`model_to_provider` maps an exact client-facing model and request path to an existing load-balancer cluster and a provider-specific target model.
+A match rewrites the JSON body model and records the client model ID for metering and provider response adapters.
+It stages the cluster during body pre-read and selects it during the request phase.
+A body that repeats its top-level `model` is refused with HTTP 400, so an ambiguous body selects neither a mapping nor the fallback.
+The filter does not restore the client-facing model ID in responses.
+A provider that echoes the model it served therefore returns the target model, unless a response adapter reads the client ID back from the `model_to_provider.client_model` metadata key.
+
+`openai_responses_model_rewrite` rewrites the `model` field in Responses and Chat Completions request bodies.
+One alias table serves both `POST /v1/responses` and `POST /v1/chat/completions`, and every other path is untouched.
+Exact aliases win before wildcard aliases, and `default_model` is injected when the body has no model or a null model.
+A repeated top-level `model` is refused with HTTP 400 before any alias is resolved.
+
+== Fallback
+
+`fallback_upstream` selects a cluster when no model and path mapping matches in `model_to_provider`, and the unmatched body keeps its model unchanged.
+Without `fallback_upstream`, the filter leaves cluster selection unchanged, and the load balancer still needs a selected cluster to forward the request.
+
+Fallback covers less than the name suggests.
+It handles unmatched requests only, and it does not retry a failed mapped inference on another provider.
+Listing several provider clusters in the configuration does not by itself create fallback; a request must match no mapping and name a cluster in `fallback_upstream`.
+
+== Read next
+
+xref:../architecture/life-of-a-request.adoc[Life of a request] places routing in the full request path.
+xref:../architecture/listeners-chains-filters.adoc[Listeners, filter chains, and filters] explains how the filters join a pipeline and why the router precedes the load balancer.
+xref:../configurer/route-ai.adoc[Route AI requests to providers and models] shows how to configure the AI routing filters.

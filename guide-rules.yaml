@@ -39,6 +39,10 @@ rules:
     require:
       - 'image::life-of-a-request\.svg'
       - 'xref:\.\./architecture/policy-evaluation\.adoc'
+  - glob: content/modules/ROOT/pages/architecture/routing-and-backends.adoc
+    require:
+      - 'fallback'
+      - 'xref:\.\./configurer/route-ai\.adoc'
   - glob: content/modules/ROOT/pages/**/*.adoc
     forbid:
       - '\bdocker\s+(run|pull|network|rm|exec)\b'
