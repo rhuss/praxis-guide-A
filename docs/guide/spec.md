@@ -60,7 +60,8 @@ Personas are reading paths, not an org chart. Small teams read all three, and pa
 - **Build profile.** The first AI request and basic routing use the standard AI 0.13.0 image. Pages that need managed Responses, conversation state, stores, the agentic loop, MCP tools, or token limits require the `0.13.0-experimental` image or a source build with the named features, and each page says so.
 - **AI backend.** The runnable AI pages use OpenAI Responses, matching the upstream quickstart. The coding-harness page uses vLLM with a GPU prerequisite as the verified path and explains the OpenAI-backed differences. Managed providers are variants.
 - **First run.** A cross-track `overview/first-run` page deploys the standalone proxy and sends the first HTTP request. The guide has 48 pages.
-- **AGN depth (call).** The multi-region page documents the flow, prerequisites, and preview limits only. A hands-on install needs several Kubernetes clusters and is out of scope for an executed walkthrough.
+- **Deployment model (call).** The admin track is container-first with `podman`. Kubernetes appears only in the AGN multi-region page. Praxis and Praxis AI ship container quickstarts rather than first-class Kubernetes manifests, and AGN is the only component installed with Helm and custom resources. A reader who runs the gateway on Kubernetes uses their platform's own deployment mechanism; the guide does not invent one.
+- **AGN depth (call).** The multi-region page documents the flow, prerequisites, and preview limits only. A hands-on install needs several Kubernetes clusters, Helm, an operator, consumer and provider gateways, and simulators, which is out of scope for an executed walkthrough. No chart or image versions are pinned for AGN beyond the `grid` source, and the page does not claim a qualified combination. The upstream notes say matching version numbers do not establish compatibility (`grid:README.md`).
 - **FIPS depth (call).** FIPS gets notes in the deploy and upgrade pages, not a dedicated track.
 - **Reference scope (call).** The reference pages are curated for the journeys; the full filter field reference and APL language reference stay on the product site.
 - **Managed state (call).** The state pages carry the upstream lab-only warning and make no production-readiness claim.
@@ -143,7 +144,7 @@ Page paths are relative to the Antora page directory, without extension. Each ou
 
 ### Platform administration guide
 
-**`admin/index`**. Section overview: the administrator's outcome, the instance lifecycle, the boundary with the configurer (semantics there, lifecycle here), and the order: proxy deployment first, AI gateway second, then operations. States the artifact and build-profile choices the section makes.
+**`admin/index`**. Section overview: the administrator's outcome, the instance lifecycle, the boundary with the configurer (semantics there, lifecycle here), and the order: proxy deployment first, AI gateway second, then operations. States the artifact and build-profile choices the section makes, and states the deployment model: container-first with `podman`, with Kubernetes only in the AGN page.
 
 **`admin/deploy-proxy`**. Deploy the standalone proxy: choose and pin the Praxis 0.8.0 artifact (image tags, platform, FIPS variant), mount a configuration, validate it, start it, and expose it without opening the admin surface. Includes the startup checks that separate a bad config from a bad network path and links the first-run tutorial.
 
@@ -161,7 +162,7 @@ Page paths are relative to the Antora page directory, without extension. Each ou
 
 **`admin/upgrades`**. Upgrades and version compatibility: independent release lines, how to read the pinned versions and the AI image's Praxis snapshot, why the combination is not a tested matrix, and a repeatable upgrade sequence with validation and a rollback point. Includes FIPS variant notes.
 
-**`admin/multi-region`**. The AGN multi-region control plane as a technical preview: what the control plane decides, what the administrator supplies, installing it on existing clusters, enrolling clusters, declaring providers, choosing routing behavior and site selection, and reading its metrics. States the preview limits and that this page documents the flow rather than an executed walkthrough. Uses the AGN control-plane diagram.
+**`admin/multi-region`**. The AGN multi-region control plane as a technical preview: what the control plane decides, what the administrator supplies, installing it on existing clusters, enrolling clusters, declaring providers, choosing routing behavior and site selection, and reading its metrics. States the preview limits, that this page documents the flow rather than an executed walkthrough, and that no chart or image combination is presented as qualified. Uses the AGN control-plane diagram.
 
 **`admin/diagnose`**. Diagnose a failing gateway: work from symptom to layer (client, listener, filter, policy, backend, state, storage), with the log lines, metrics, and health checks that separate them. Includes policy denials that look like gateway errors and streaming failures that look like upstream timeouts.
 

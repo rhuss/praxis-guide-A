@@ -44,6 +44,8 @@
 - Build profile: the first AI request and basic routing use the standard AI 0.13.0 image. Pages that need managed Responses, stores, Conversations, the agentic loop, MCP tools, or token limits name the `0.13.0-experimental` image or the source-build feature set in their prerequisites.
 - Policy pages target the AI gateway's Policy Engine 0.7.0. The standalone Praxis 0.8.0 image embeds 0.6.0; do not teach one policy document as applying to both.
 - Managed state pages carry the upstream lab-only warning and make no production-readiness claim.
+- Deployment model: the admin track is container-first with `podman`. Kubernetes appears only in `admin/multi-region`, for AGN. Do not present the container instructions as a Kubernetes deployment, and do not invent Kubernetes manifests for the gateway.
+- AGN compatibility: the multi-region page documents the flow and preview limits and claims no qualified chart or image combination. Upstream says matching version numbers do not establish compatibility.
 - Translation commands to `podman`: the product sources use `docker`. Every command block shows `podman` and keeps the same flags and mounts. Where a flag differs, state the difference.
 
 ## Review Focus
@@ -52,7 +54,7 @@
 2. A reader applies gateway runtime or policy guidance to the standalone Praxis 0.8.0 proxy, which runs a different Praxis snapshot and Policy Engine 0.6.0. Pages state which artifact they describe.
 3. A reader exposes the admin API or gateway-managed state beyond loopback. Pages show the loopback binding, the lab-only warning, and the unsafe option.
 4. A reader trusts a translated API path beyond its documented compatibility boundaries. The API-path pages and the reference matrix state the limits.
-5. A reader treats AGN technical preview features as production multi-region routing. The multi-region pages repeat the preview status and the supported-versions caveat.
+5. A reader treats AGN technical preview features as production multi-region routing, or expects a qualified version combination. The multi-region page repeats the preview status, states that matching versions do not establish compatibility, and claims no tested set.
 
 ---
 
@@ -488,7 +490,7 @@
 **Path:** `content/modules/ROOT/pages/admin/index.adoc`
 **Outline:** The administrator's outcome, the instance lifecycle, the boundary with the configurer, the order of the track, and the artifact and build-profile choices.
 **Facts to verify:** image tags and profiles `ai:docs/developing/release.md`; Praxis release artifacts `praxis:docs/release.md`; feature gates `ai:docs/features.md`.
-**Content rules:** require `experimental`; require `xref:deploy-proxy.adoc`; require `xref:deploy-gateway.adoc`.
+**Content rules:** require `experimental`; require `xref:deploy-proxy.adoc`; require `xref:deploy-gateway.adoc`; require `podman`; require `Kubernetes`.
 **Prerequisites:** none.
 **Steps:** follow `page-procedure.md`.
 
@@ -596,7 +598,7 @@
 **Path:** `content/modules/ROOT/pages/admin/multi-region.adoc`
 **Outline:** The AGN technical preview: what the control plane decides, what the administrator supplies, install, enrollment, provider declarations, routing and site selection, and metrics. Preview limits, flow not executed walkthrough. Uses the AGN diagram.
 **Facts to verify:** preview scope `grid:docs/technical-preview-scope.md`; architecture `grid:docs/architecture/overview.md`; install `grid:docs/installation/existing-clusters.md`, `grid:docs/installation/aws.md`; enrollment `grid:docs/installation/enrollment.md`; providers `grid:docs/adding-provider.md`; routing `grid:docs/routing.md`; site selection `grid:docs/site-selection.md`; metrics `grid:docs/metrics.md`; operations `grid:docs/architecture/operations.md`; intelligent routing `ai:docs/filters/routing/intelligent_route.md`.
-**Content rules:** require `technical preview`; require `{grid-version}`; require `image::agn-control-plane.svg`; forbid `production-ready`; forbid `generally available`.
+**Content rules:** require `technical preview`; require `{grid-version}`; require `image::agn-control-plane.svg`; require `compatib`; forbid `production-ready`; forbid `generally available`.
 **Prerequisites:** none; the page documents the flow and does not require clusters for the reader to follow.
 **Steps:** follow `page-procedure.md`.
 
