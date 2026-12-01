@@ -1,0 +1,19 @@
+# Pinned sources and change requests (the baseline). Written by tools/guide/fetch.py.
+captured: '2026-12-01'
+sources:
+- id: praxis
+  repo: https://github.com/praxis-proxy/praxis
+  ref: HEAD
+  commit: f4f9f6311dec25b1293fee816bf39c72608ef1fc
+- id: ai
+  repo: https://github.com/praxis-proxy/ai
+  ref: HEAD
+  commit: 32483d5e0fcbd15187c8fccd3e2be5a2d3692b8a
+- id: policy
+  repo: https://github.com/praxis-proxy/policy
+  ref: HEAD
+  commit: 3c115e29220a89b371bad7735cf4b37bcc2ee997
+- id: grid
+  repo: https://github.com/praxis-proxy/grid
+  ref: HEAD
+  commit: d11dd6a1d40e8f7e74ca6aa022e2941588b3ad5f
