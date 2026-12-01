@@ -30,7 +30,7 @@ None of the commands below passes `-c`.
 
 [NOTE]
 ====
-The published image is `linux/amd64`.
+The published image is built for `linux/amd64`.
 On another host architecture, configure AMD64 emulation in the container runtime and keep `--platform linux/amd64`.
 ====
 
@@ -49,9 +49,9 @@ Check: the image is present for `linux/amd64`.
 +
 [source,bash,subs="attributes+"]
 ----
-podman image inspect --format '{{.Architecture}}' ghcr.io/praxis-proxy/praxis:{praxis-version}
+podman image inspect --format '{{.Os}}/{{.Architecture}}' ghcr.io/praxis-proxy/praxis:{praxis-version}
 ----
-// expect: contains "amd64"
+// expect: contains "linux/amd64"
 
 == Run the backend
 
@@ -106,12 +106,12 @@ podman run --rm --platform linux/amd64 \
 ----
 // expect: exit 0
 
-. Start the backend on the network.
+. Start the backend on the network, with the alias the proxy targets.
 +
 [source,bash,subs="attributes+"]
 ----
 podman run -d --name praxis-backend --platform linux/amd64 \
-  --network praxis-net \
+  --network praxis-net --network-alias backend \
   -v "$PWD/backend.yaml:/etc/praxis/config.yaml:ro,Z" \
   ghcr.io/praxis-proxy/praxis:{praxis-version}
 ----
@@ -193,6 +193,12 @@ Check: the health endpoint answers with ok.
 podman exec praxis-proxy wget -qO- http://127.0.0.1:9902/healthy
 ----
 // expect: contains '"status":"ok"'
+
+[NOTE]
+====
+The health endpoint answers once the server is accepting connections.
+If the first check fails immediately after start, wait a few seconds and run it again.
+====
 
 [NOTE]
 ====
