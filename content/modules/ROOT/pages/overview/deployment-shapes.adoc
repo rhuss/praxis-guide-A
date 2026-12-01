@@ -5,9 +5,10 @@
 // praxis:Containerfile:75-90
 // praxis:docs/release.md:107-122
 // praxis:docs/quickstart.md:60-86
+// praxis:examples/configs/operations/container-default.yaml:13-40
 // praxis:Cargo.toml:77
 // ai:README.md:9-13
-// ai:README.md:24
+// ai:README.md:23-24
 // ai:README.md:96-98
 // ai:README.md:158-164
 // ai:docs/developing/release.md:18
@@ -37,10 +38,11 @@ This is the first shape, so it adds nothing over a previous one: it is the proxy
 Praxis is a Rust-based framework for building proxy servers: a listener accepts a connection, a filter chain routes it, and a cluster names the endpoints.
 The image carries the proxy framework alone, because AI features are developed and maintained in a separate repository.
 
-The reader supplies the configuration file mounted at `/etc/praxis/config.yaml`.
+The reader supplies the configuration file at `/etc/praxis/config.yaml`.
 The image ships a default configuration at that path, so a container started without a mount answers every request itself.
 
 The artifact is the Praxis {praxis-version} image, which embeds Praxis Policy Engine {praxis-ppe-version}.
+The released image has no separate build profile.
 
 Read next: xref:overview/first-run.adoc[First run] for the proxy path, then xref:admin/deploy-proxy.adoc[Deploy the standalone proxy].
 
@@ -68,7 +70,7 @@ Read next: xref:admin/deploy-gateway.adoc[Deploy the AI gateway], then the xref:
 The multi-region shape runs AGN beside the gateways, on Kubernetes clusters.
 AGN's `grid-operator` Helm chart deploys the control-plane operator, and separate `praxis-gateway` releases deploy the gateways as their own Deployments and Services.
 AGN is a technical preview.
-A single gateway does not need it: the `praxis-gateway` chart is usable standalone and does not require the operator or the Grid custom resources.
+A single gateway does not need it: the `praxis-gateway` chart is usable standalone and does not require the operator or the Grid custom resource definitions (CRDs).
 
 It adds provider selection across sites.
 The operator discovers and evaluates providers and publishes routing configuration, and the consumer or edge gateway loads that configuration and selects a provider for each request.
@@ -80,7 +82,7 @@ The external entry point is the reader's as well: the ingress controller, DNS, c
 AGN does not create an inter-cluster network or copy credential Secrets between clusters.
 
 The artifact is AGN {grid-version}, delivered as Helm charts that package component workloads and Kubernetes resources.
-The charts do not provision inter-cluster networking or provider models, integrate tenant identity, or provide public ingress.
+The charts do not provision inter-cluster networking or provider models, integrate tenant or user identity, or provide public ingress.
 No chart and image combination is presented as qualified, and matching version numbers alone do not establish compatibility.
 The `praxis-gateway` chart deploys the separately released Praxis AI image, so the multi-region shape reuses the gateway images and build profiles described above.
 
