@@ -1,0 +1,240 @@
+diagram: deployment-topologies
+claims:
+  # --- frames -------------------------------------------------------------
+  - id: panel-standalone
+    kind: contains
+    elements: [pa]
+    text: >
+      The first topology runs one standalone Praxis proxy between application
+      clients and upstream backends, without the AI layer.
+    sources: ["praxis:README.md:11", "ai:README.md:96-101"]
+  - id: panel-gateway
+    kind: contains
+    elements: [pb]
+    text: >
+      The second topology runs one Praxis AI gateway between application clients
+      and model providers.
+    sources: ["ai:README.md:9-13", "ai:README.md:87-101"]
+  - id: panel-multi
+    kind: contains
+    elements: [pc]
+    text: >
+      The third topology runs an edge gateway and a provider gateway in separate
+      sites, with the AGN control plane above them.
+    sources: ["grid:docs/architecture/overview.md:76-82", "grid:docs/architecture/overview.md:84-107"]
+  - id: gateway-frame
+    kind: contains
+    elements: [gw_b]
+    text: >
+      The Praxis AI gateway holds the listener, the policy filter, and
+      intelligent_route in one process.
+    sources: ["ai:README.md:87-101", "praxis-ai-core:docs/filters/http/security/policy.md:6", "ai:docs/filters/routing/intelligent_route.md:7-15"]
+  - id: agn-frame
+    kind: contains
+    elements: [agn]
+    text: >
+      The AGN control plane is the AGN Operator, a technical preview that
+      prepares routing state and does not proxy requests.
+    sources: ["grid:docs/architecture/overview.md:199-212", "grid:README.md:1-14"]
+
+  # --- panel titles -------------------------------------------------------
+  - id: panel-standalone-title
+    kind: label
+    elements: [pa_t]
+    text: The standalone topology is a single Praxis proxy.
+    sources: ["praxis:README.md:11", "ai:README.md:96-101"]
+  - id: panel-gateway-title
+    kind: label
+    elements: [pb_t]
+    text: The single-gateway topology is one Praxis AI gateway.
+    sources: ["ai:README.md:9-13"]
+  - id: panel-multi-title
+    kind: label
+    elements: [pc_t]
+    text: The multi-region topology runs gateways in several sites with AGN.
+    sources: ["grid:docs/architecture/overview.md:76-82"]
+
+  # --- panel 1 labels -----------------------------------------------------
+  - id: clients
+    kind: label
+    elements: [client_a, client_b, client_c]
+    text: Application clients send requests to the proxy or gateway.
+    sources: ["praxis:README.md:11", "ai:README.md:9-13", "ai:README.md:89-90"]
+  - id: standalone-proxy
+    kind: label
+    elements: [proxy_a]
+    text: >
+      A standalone Praxis proxy supplies listeners, TLS, load balancing, and a
+      filter framework.
+    sources: ["praxis:README.md:11", "ai:README.md:96-101", "ai:README.md:153-155"]
+  - id: standalone-backends
+    kind: label
+    elements: [backend_a]
+    text: The proxy forwards to upstream backends.
+    sources: ["praxis:README.md:11", "ai:README.md:153-155"]
+  - id: standalone-note
+    kind: label
+    elements: [note_a]
+    text: AI-specific filters and the server are packaged in Praxis AI, not in the core proxy.
+    sources: ["praxis:README.md:33-36", "ai:README.md:96-101"]
+
+  # --- panel 2 labels -----------------------------------------------------
+  - id: gateway-frame-title
+    kind: label
+    elements: [gw_b_t]
+    text: The frame is the Praxis AI gateway, built on the Praxis runtime.
+    sources: ["ai:README.md:9-13", "ai:README.md:96-101"]
+  - id: gateway-listener
+    kind: label
+    elements: [listener_b]
+    text: The gateway accepts traffic through Praxis listeners with TLS and HTTP.
+    sources: ["ai:README.md:96-98", "ai:README.md:153-155", "grid:docs/architecture/overview.md:15-17"]
+  - id: gateway-policy
+    kind: label
+    elements: [policy_b]
+    text: The policy filter embeds the Praxis Policy Engine.
+    sources: ["praxis-ai-core:docs/filters/http/security/policy.md:6", "ai:README.md:75-80"]
+  - id: gateway-route
+    kind: label
+    elements: [route_b]
+    text: intelligent_route selects the upstream cluster for the request.
+    sources: ["ai:docs/filters/routing/intelligent_route.md:7-15", "ai:docs/filters/routing/intelligent_route.md:38-40"]
+  - id: gateway-providers
+    kind: label
+    elements: [providers_b]
+    text: >
+      Model providers include managed Azure OpenAI, AWS Bedrock, and Google
+      Vertex AI, and native backends.
+    sources: ["ai:README.md:47-59"]
+  - id: gateway-note
+    kind: label
+    elements: [note_b]
+    text: >
+      A single gateway routes from its own configuration: inline static
+      candidates or a local overlay file.
+    sources: ["ai:docs/filters/routing/intelligent_route.md:44-53", "ai:docs/filters/routing/intelligent_route.md:55-59"]
+
+  # --- panel 3 labels -----------------------------------------------------
+  - id: agn-title
+    kind: label
+    elements: [agn_t]
+    text: AI Grid Network (AGN) is the multi-region control plane, in technical preview.
+    sources: ["grid:docs/architecture/overview.md:3-6", "grid:README.md:1-14"]
+  - id: agn-operator
+    kind: label
+    elements: [operator]
+    text: >
+      The AGN Operator watches Kubernetes resources and peer state, scores
+      candidates, and publishes routing overlays.
+    sources: ["grid:docs/architecture/overview.md:3-6", "grid:docs/architecture/overview.md:205", "grid:docs/architecture/overview.md:257-269"]
+  - id: overlay
+    kind: label
+    elements: [overlay]
+    text: >
+      AGN publishes a versioned routing overlay as a ConfigMap, one per
+      gateway reference.
+    sources: ["grid:docs/architecture/overview.md:28-33", "grid:docs/architecture/overview.md:352-360"]
+  - id: edge-gateway
+    kind: label
+    elements: [edge_gw]
+    text: The edge gateway runs in its own site and selects a provider with intelligent_route.
+    sources: ["grid:docs/architecture/overview.md:43-52", "grid:docs/architecture/overview.md:84-107", "ai:docs/filters/routing/intelligent_route.md:7-15"]
+  - id: provider-gateway
+    kind: label
+    elements: [prov_gw]
+    text: >
+      The provider gateway runs in another site and authorizes the final hop to
+      the private backend.
+    sources: ["grid:docs/architecture/overview.md:65-69", "grid:docs/architecture/overview.md:84-107"]
+  - id: private-endpoint
+    kind: label
+    elements: [private_ep]
+    text: The provider gateway forwards only to the authorized private inference endpoint.
+    sources: ["grid:docs/architecture/overview.md:65-69", "grid:docs/architecture/overview.md:105-107"]
+  - id: publish-arrow-label
+    kind: label
+    elements: [publish_label]
+    text: AGN publishes the overlay; it does not carry requests.
+    sources: ["grid:docs/architecture/overview.md:15-17", "grid:docs/architecture/overview.md:28-33"]
+  - id: mtls-arrow-label
+    kind: label
+    elements: [mtls_label]
+    text: The edge gateway reaches the provider gateway over gateway-to-gateway mTLS.
+    sources: ["grid:docs/architecture/overview.md:43-52"]
+  - id: local-routing-note
+    kind: label
+    elements: [route_note_c]
+    text: Each gateway routes locally from the overlay it loaded, without calling a controller per request.
+    sources: ["grid:docs/architecture/overview.md:36-37", "ai:docs/filters/routing/intelligent_route.md:11-15", "ai:docs/filters/routing/intelligent_route.md:613-616"]
+  - id: agn-boundary-note
+    kind: label
+    elements: [agn_note_c]
+    text: AGN publishes routing state only and is not in the request path.
+    sources: ["grid:docs/architecture/overview.md:15-17", "grid:docs/technical-preview-scope.md:11-15"]
+
+  # --- connects -----------------------------------------------------------
+  - id: client-to-proxy
+    kind: connects
+    elements: [a_client_proxy]
+    text: Application clients send requests to the standalone Praxis proxy.
+    sources: ["praxis:README.md:11", "ai:README.md:153-155"]
+  - id: proxy-to-backend
+    kind: connects
+    elements: [a_proxy_backend]
+    text: The standalone Praxis proxy forwards requests to upstream backends.
+    sources: ["praxis:README.md:11", "ai:README.md:153-155"]
+  - id: client-to-gateway
+    kind: connects
+    elements: [a_client_gw]
+    text: Application clients send requests to the Praxis AI gateway.
+    sources: ["ai:README.md:9-13", "ai:README.md:89-90"]
+  - id: listener-to-policy
+    kind: connects
+    elements: [a_listener_policy]
+    text: Requests flow from the listener through the policy filter in the gateway pipeline.
+    sources: ["praxis-ai-core:docs/architecture/overview.md:94-97", "praxis-ai-core:docs/filters/http/security/policy.md:6"]
+  - id: policy-to-route
+    kind: connects
+    elements: [a_policy_route]
+    text: Request rules run before the request is routed onward.
+    sources: ["praxis-ai-core:docs/security/policy-enforcement.md:5-6", "ai:docs/filters/routing/intelligent_route.md:7-9"]
+  - id: route-to-providers
+    kind: connects
+    elements: [a_route_providers]
+    text: intelligent_route selects the upstream cluster, and the request goes to that provider.
+    sources: ["ai:docs/filters/routing/intelligent_route.md:7-15", "ai:docs/filters/routing/intelligent_route.md:38-40", "ai:README.md:41-46"]
+  - id: agn-to-overlay
+    kind: connects
+    elements: [a_agn_overlay]
+    text: The AGN Operator publishes the routing overlay; it does not proxy requests.
+    sources: ["grid:docs/architecture/overview.md:15-17", "grid:docs/architecture/overview.md:28-33"]
+  - id: overlay-to-edge
+    kind: connects
+    elements: [a_overlay_edge]
+    text: The edge gateway loads its scoped overlay and routes from it.
+    sources: ["grid:docs/architecture/overview.md:257-269", "grid:docs/architecture/overview.md:352-360", "ai:docs/filters/routing/intelligent_route.md:613-616"]
+  - id: overlay-to-provider
+    kind: connects
+    elements: [a_overlay_prov]
+    text: The provider gateway loads its own scoped overlay and routes from it.
+    sources: ["grid:docs/architecture/overview.md:257-269", "grid:docs/architecture/overview.md:352-360", "ai:docs/filters/routing/intelligent_route.md:613-616"]
+  - id: client-to-edge
+    kind: connects
+    elements: [a_client_edge]
+    text: Application clients reach the edge gateway.
+    sources: ["grid:docs/architecture/overview.md:43-52", "grid:docs/architecture/overview.md:84-94"]
+  - id: edge-to-provider
+    kind: connects
+    elements: [a_edge_prov]
+    text: The edge gateway reaches the provider gateway over gateway-to-gateway mTLS.
+    sources: ["grid:docs/architecture/overview.md:43-52", "grid:docs/architecture/overview.md:429-434"]
+  - id: provider-to-private
+    kind: connects
+    elements: [a_prov_private]
+    text: The provider gateway forwards to the authorized private inference endpoint.
+    sources: ["grid:docs/architecture/overview.md:65-69", "grid:docs/architecture/overview.md:105-107"]
+
+  # --- legend -------------------------------------------------------------
+  - id: legend
+    kind: legend
+    elements: [lg_title, lg_blue, lg_blue_t, lg_gray, lg_gray_t, lg_orange, lg_orange_t, lg_red, lg_red_t]
