@@ -1,4 +1,136 @@
 = Deployment topologies
-:guide-no-sources:
 
-// STUB
+// Sources:
+// praxis:README.md:11
+// ai:README.md:9-13
+// ai:README.md:47-59
+// ai:README.md:96-101
+// praxis-ai-core:docs/filters/http/security/policy.md:6
+// ai:docs/filters/routing/intelligent_route.md:7-15
+// ai:docs/filters/routing/intelligent_route.md:44-53
+// ai:docs/filters/routing/intelligent_route.md:613-616
+// grid:README.md:3-10
+// grid:README.md:103-105
+// grid:README.md:141-146
+// grid:docs/architecture/overview.md:3-6
+// grid:docs/architecture/overview.md:11-17
+// grid:docs/architecture/overview.md:28-37
+// grid:docs/architecture/overview.md:43-52
+// grid:docs/architecture/overview.md:59-69
+// grid:docs/architecture/overview.md:76-82
+// grid:docs/architecture/overview.md:84-119
+// grid:docs/architecture/overview.md:136-170
+// grid:docs/architecture/overview.md:205
+// grid:docs/architecture/overview.md:257-269
+// grid:docs/architecture/overview.md:352-376
+// grid:docs/architecture/routing.md:888-914
+// grid:docs/technical-preview-scope.md:3-7
+// grid:docs/technical-preview-scope.md:11-14
+// grid:docs/technical-preview-scope.md:21-28
+// grid:docs/technical-preview-scope.md:37-50
+// grid:docs/technical-preview-scope.md:60
+
+Praxis runs in three topologies, and they differ in where the routing decision comes from.
+The first two run Praxis as a single process.
+The third places a control plane, the AI Grid Network (AGN), above gateways in several sites.
+The diagram compares the three side by side.
+
+image::deployment-topologies.svg["Deployment topologies: a standalone Praxis proxy, a single Praxis AI gateway, and multi-region gateways with the AGN control plane",role=expand]
+
+== One standalone Praxis proxy
+
+The first topology runs the Praxis proxy as a single process between application clients and upstream backends.
+Praxis is a Rust-based framework for building proxy servers, and the proxy supplies listeners, TLS, load balancing, and a filter framework.
+It forwards each request to upstream backends.
+
+The core proxy carries no AI layer.
+The AI-specific filters and server live in Praxis AI, which builds on the Praxis runtime.
+A deployment that carries no AI traffic can therefore run the proxy alone.
+
+== A single Praxis AI gateway
+
+The second topology runs one Praxis AI gateway as a single process between application clients and model providers.
+The gateway keeps the proxy's listeners and filter framework and adds provider-aware routing.
+
+Inside the one process sit a listener that accepts TLS traffic, the policy filter, and `intelligent_route`.
+The policy filter embeds the Praxis Policy Engine (PPE).
+`intelligent_route` selects an upstream cluster for an inference model or an MCP tool from a validated routing snapshot.
+The model providers behind it include managed Azure OpenAI, AWS Bedrock, and Google Vertex AI, as well as native backends.
+
+The single gateway routes from its own configuration.
+`intelligent_route` takes exactly one source: inline static candidates, a versioned overlay envelope, or a legacy overlay payload.
+The overlay is a local file that the gateway reads and validates before swapping its snapshot atomically, so each request uses one loaded snapshot.
+A single gateway needs no AGN: the `praxis-gateway` chart works standalone and does not require the AGN operator or the Grid custom resource definitions (CRDs).
+
+== Multi-region gateways with AGN
+
+The third topology runs gateways in several sites and adds AGN above them.
+AGN connects inference providers across Kubernetes clusters, cloud services, and external APIs.
+Its operator discovers participating sites, tracks provider availability, and publishes routing state for Praxis AI gateways.
+AGN is a technical preview.
+
+The diagram shows the dedicated shape, with an edge gateway in site A and a provider gateway in site B under the AGN control plane.
+
+== The control plane and the data plane
+
+AGN separates routing into a control plane and a data plane.
+The control plane is the AGN Operator.
+It watches Kubernetes resources, combines them with local health and remote provider state that peer operators exchange over SWIM, and scores the candidates for its own gateways.
+
+For each gateway reference on a `GridNetwork`, the operator publishes a versioned routing overlay as a ConfigMap.
+The overlay carries the candidates, their ordering and freshness, and the scope for that gateway.
+
+The data plane is the gateway process.
+A consumer or edge gateway loads the overlay, validates it, and uses `intelligent_route` to select an eligible provider from the loaded snapshot.
+The gateway validates a replacement before it swaps the snapshot atomically, so a request never sees a partly loaded overlay.
+
+The edge gateway reaches the selected provider over gateway-to-gateway mTLS.
+The provider gateway authenticates the calling peer, runs `provider_route`, and validates the exact provider-local candidate, model, and path before it selects a local backend.
+With the `peer_identity_trust` filter, the provider gateway verifies the peer identity from the client certificate and rejects untrusted peers with HTTP 403.
+`provider_route` performs no discovery, scoring, affinity, or hot reload.
+
+The request hot path stays local.
+A request does not call Kubernetes, SWIM, CRDT, or the AGN Operator to decide where to go, and the operator is not in the request path.
+
+== What AGN does not do
+
+AGN prepares routing state; it does not carry requests.
+It does not proxy HTTP traffic, parse OpenAI requests, inject provider credentials, terminate data-plane TLS, or call model backends.
+Its routing scope is Layer 7 AI requests, so it does not route arbitrary Layer 3 or Layer 4 traffic, provide a cluster network, or proxy requests through the operator.
+
+AGN's membership and mTLS mechanisms do not create an inter-cluster network, and the operator does not copy credential Secrets between clusters.
+
+== Dedicated and combined cluster shapes
+
+AGN does not require the edge and provider gateways to run in separate clusters.
+Operators choose the dedicated shape for stronger infrastructure isolation or the combined shape when reducing cluster count matters more.
+The request and authorization contracts are the same in both.
+
+In the dedicated shape, a consumer or edge cluster holds the edge gateway, and a separate provider cluster holds the provider gateway and the private inference endpoint.
+The two connect only through an authenticated provider hop over gateway-to-gateway mTLS.
+This keeps provider credentials, private backend addresses, and provider-side authorization in a cluster that does not host workload-facing gateways, and each role gets its own failure domain.
+
+In the combined shape, one cluster runs both roles as separate Deployments and Services, with distinct configuration, TLS identities, ServiceAccounts, authorization policies, and Secret mounts.
+The roles still share a Kubernetes control plane and failure domain, so the combined shape does not provide the isolation of dedicated clusters.
+
+In the diagram, site A and site B are illustrative role names for the edge and provider gateways, not fixed locations.
+An edge in one site can select a provider in another.
+
+== What the reader supplies
+
+AGN observes providers; it does not create them.
+The deployment owner supplies:
+
+- the Kubernetes clusters, inference backends, model deployments, and their capacity;
+- routable paths, DNS, firewall rules, and network policy for the control-plane and gateway-to-gateway connections;
+- compatible Praxis gateways and the Secret objects they need;
+- the external entry point, meaning the ingress controller, DNS, client-to-edge policy, and edge failover.
+
+Matching version numbers alone do not establish compatibility, and the release guide separates publication from consumer qualification.
+This page presents no chart and image combination as qualified.
+
+== Read next
+
+xref:admin/multi-region.adoc[Multi-region with AGN] covers the setup flow and the preview limits.
+xref:architecture/routing-and-backends.adoc[Routing and backend selection] covers the router, the load balancer, and AI provider routing in more detail.
+xref:overview/deployment-shapes.adoc[Choose your deployment shape] compares the artifacts each shape runs.
