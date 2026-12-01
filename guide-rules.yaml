@@ -15,6 +15,14 @@ rules:
       - 'xref:admin/index\.adoc'
     forbid:
       - '\bdocker\b'
+  - glob: content/modules/ROOT/pages/overview/first-run.adoc
+    require:
+      - 'podman'
+      - '^Check:'
+      - 'xref:developer/index\.adoc'
+    forbid:
+      - '\bdocker\b'
+      - 'production-ready'
   - glob: content/modules/ROOT/pages/**/*.adoc
     forbid:
       - '\bdocker\s+(run|pull|network|rm|exec)\b'

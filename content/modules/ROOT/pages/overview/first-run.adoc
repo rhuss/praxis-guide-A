@@ -1,4 +1,242 @@
 = First run
-:guide-no-sources:
 
-// STUB
+// Sources:
+// praxis:docs/release.md:107-122
+// praxis:docs/release.md:124-147
+// praxis:docs/release.md:205-219
+// praxis:.github/workflows/release.yaml:290,363-373
+// praxis:Containerfile:77-90
+// praxis:docs/quickstart.md:61-86
+// praxis:examples/configs/operations/container-default.yaml:3-7,13-36
+// praxis:docs/operating/configuration.md:24-43
+// praxis:docs/operating/configuration.md:167-177
+// praxis:docs/operating/observability.md:722-757,803-812
+// praxis:docs/filters/http/traffic_management/router.md:25-27,56-63
+// praxis:docs/filters/http/traffic_management/load_balancer.md:17,26,59,81-89
+// praxis:examples/configs/protocols/websocket.yaml:19-32
+// praxis:examples/configs/traffic-management/trusted-private-endpoints.yaml:22-35
+// praxis:docs/filters/http/traffic_management/static_response.md:12-28
+// praxis:docs/operating/security-hardening.md:44-52,69-71
+// praxis:docs/operating/diagnostics.md:109-113
+// ai:docs/getting-started/quickstart.md:13-15
+
+A Praxis configuration earns its keep at the first request: a listener accepts the connection, the filter chain selects a cluster, and the load balancer forwards to an endpoint.
+The released image ships a pipeline that answers every request itself, which shows that the listener works but never leaves the container.
+This tutorial mounts a routing configuration, runs a second copy of the same image as the backend, and sends one request through the proxy to it.
+Both containers run under `podman`.
+
+The image entrypoint already runs `praxis -c /etc/praxis/config.yaml`, so a configuration mounted at that path is the one the server loads.
+None of the commands below passes `-c`.
+
+[NOTE]
+====
+The published image is `linux/amd64`.
+On another host architecture, configure AMD64 emulation in the container runtime and keep `--platform linux/amd64`.
+====
+
+== Get the image
+
+Pull the released image once; both containers start from it.
+
+. Pull the image for `linux/amd64`.
++
+[source,bash,subs="attributes+"]
+----
+podman pull --platform linux/amd64 ghcr.io/praxis-proxy/praxis:{praxis-version}
+----
++
+Check: the image is present for `linux/amd64`.
++
+[source,bash,subs="attributes+"]
+----
+podman image inspect --format '{{.Architecture}}' ghcr.io/praxis-proxy/praxis:{praxis-version}
+----
+// expect: contains "amd64"
+
+== Run the backend
+
+The backend is the same released image with a `static_response` filter, which keeps the tutorial to one image and still gives the proxy a separate container to reach over the network.
+Its listener binds to all interfaces, because a loopback binding inside the container would not be reachable from the proxy container.
+
+. Create a network for the two containers.
++
+[source,bash]
+----
+podman network create praxis-net
+----
++
+Check: the network name comes back.
++
+[source,bash]
+----
+podman network inspect praxis-net --format '{{.Name}}'
+----
+// expect: contains "praxis-net"
+
+. Write the backend configuration to `backend.yaml`.
++
+[source,yaml]
+----
+listeners:
+  - name: backend
+    address: "0.0.0.0:3000"
+    filter_chains:
+      - backend
+
+filter_chains:
+  - name: backend
+    filters:
+      - filter: static_response
+        status: 200
+        headers:
+          - name: Content-Type
+            value: text/plain
+        body: "hello from the backend"
+----
+
+. Validate the backend configuration.
++
+Check: the configuration validates and the command exits zero.
++
+[source,bash,subs="attributes+"]
+----
+podman run --rm --platform linux/amd64 \
+  -v "$PWD/backend.yaml:/etc/praxis/config.yaml:ro,Z" \
+  ghcr.io/praxis-proxy/praxis:{praxis-version} --validate
+----
+// expect: exit 0
+
+. Start the backend on the network.
++
+[source,bash,subs="attributes+"]
+----
+podman run -d --name praxis-backend --platform linux/amd64 \
+  --network praxis-net \
+  -v "$PWD/backend.yaml:/etc/praxis/config.yaml:ro,Z" \
+  ghcr.io/praxis-proxy/praxis:{praxis-version}
+----
++
+Check: the container is running.
++
+[source,bash]
+----
+podman inspect --format '{{.State.Running}}' praxis-backend
+----
+// expect: contains "true"
+
+== Run the proxy
+
+The proxy configuration routes every path to a cluster named `backend` and adds the `access_log` filter, which writes one record for each completed request.
+The cluster endpoint is `backend:3000`, the hostname that the container network resolves.
+The cluster lists that hostname in `trusted_private_endpoints`, the field that lets an HTTP cluster endpoint hostname resolve into RFC 1918 or IPv6 unique-local space.
+The exception stays on the cluster: the global `insecure_options.allow_private_upstreams` would lift the private-address check for every upstream.
+
+. Write the proxy configuration to `praxis.yaml`.
++
+[source,yaml]
+----
+admin:
+  metrics_address: "127.0.0.1:9902"
+
+listeners:
+  - name: proxy
+    address: "0.0.0.0:8080"
+    filter_chains:
+      - main
+
+filter_chains:
+  - name: main
+    filters:
+      - filter: access_log
+      - filter: router
+        routes:
+          - path_prefix: "/"
+            cluster: backend
+      - filter: load_balancer
+        clusters:
+          - name: backend
+            endpoints:
+              - "backend:3000"
+            trusted_private_endpoints:
+              - backend
+----
+
+. Validate the proxy configuration on the backend's network.
++
+Check: the configuration validates and the command exits zero.
++
+[source,bash,subs="attributes+"]
+----
+podman run --rm --platform linux/amd64 --network praxis-net \
+  -v "$PWD/praxis.yaml:/etc/praxis/config.yaml:ro,Z" \
+  ghcr.io/praxis-proxy/praxis:{praxis-version} --validate
+----
+// expect: exit 0
+
+. Start the proxy with port 8080 published to the host and JSON logging enabled.
++
+[source,bash,subs="attributes+"]
+----
+podman run -d --name praxis-proxy --platform linux/amd64 \
+  --network praxis-net -p 8080:8080 \
+  -e PRAXIS_LOG_FORMAT=json \
+  -v "$PWD/praxis.yaml:/etc/praxis/config.yaml:ro,Z" \
+  ghcr.io/praxis-proxy/praxis:{praxis-version}
+----
++
+`PRAXIS_LOG_FORMAT=json` makes `podman logs` print each record as one JSON object.
++
+Check: the health endpoint answers with ok.
++
+[source,bash]
+----
+podman exec praxis-proxy wget -qO- http://127.0.0.1:9902/healthy
+----
+// expect: contains '"status":"ok"'
+
+[NOTE]
+====
+If a container exits instead of staying up, `podman logs <container>` holds the startup error and the messages before it.
+====
+
+== Send a request
+
+The request now crosses both containers: the proxy accepts it on port 8080, the router selects the `backend` cluster, and the load balancer sends it to the backend's port 3000.
+
+. Request the proxy's root path.
++
+Check: the response carries the backend's body.
++
+[source,bash]
+----
+curl -s http://127.0.0.1:8080/
+----
+// expect: contains "hello from the backend"
+
+. Read the access record for that request.
++
+Check: the record shows the request, status 200, and the backend cluster.
++
+[source,bash]
+----
+podman logs praxis-proxy
+----
+// expect: contains '"status":200' and contains '"cluster":"backend"'
+
+== Clean up
+
+Remove the containers and the network when you are done:
+
+[source,bash]
+----
+podman rm -f praxis-proxy praxis-backend
+podman network rm praxis-net
+----
+
+== Where to go next
+
+The tracks go deeper from here:
+
+* **Application developer**: xref:developer/index.adoc[Application developer guide] covers the API paths, a first AI request, authentication, streaming, and tools and agents.
+* **Gateway configurer**: xref:configurer/index.adoc[Gateway configuration guide] covers the configuration model, HTTP and AI routing, credentials, controls, and policy.
+* **Platform administrator**: xref:admin/index.adoc[Platform administration guide] covers deployment, TLS, health and observability, capacity, persistence, and upgrades.
