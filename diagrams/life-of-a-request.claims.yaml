@@ -1,0 +1,291 @@
+diagram: life-of-a-request
+claims:
+  - id: gateway-frame
+    kind: contains
+    elements: [gf, gf_t, listener, listener_t, classification, classification_t, bodyfacts, bodyfacts_t, policy, policy_t, routing, routing_t, upstream, upstream_t, resp_filters, resp_filters_t, resp_body, resp_body_t]
+    text: >-
+      The request pipeline runs inside the Praxis AI gateway: the listener, the
+      AI filters, the policy filter, routing, the upstream call, and the reverse
+      response phases. Praxis supplies the proxy runtime, listeners, TLS, load
+      balancing, and filter framework; Praxis AI packages the AI filters and
+      server on top of it.
+    sources:
+      - "ai:README.md:96-98"
+      - "praxis:README.md:11"
+
+  - id: clients
+    kind: label
+    elements: [clients, clients_t]
+    text: >-
+      Application clients keep their provider-native protocol, and the gateway
+      classifies, transforms, and routes their traffic.
+    sources:
+      - "ai:README.md:12-13"
+      - "ai:README.md:89-90"
+
+  - id: listener
+    kind: label
+    elements: [listener, listener_t]
+    text: >-
+      Stage 1, the listener: Pingora accepts the TCP connection and Praxis
+      resolves the TLS certificate by SNI (steps 1 and 2); the listener's
+      protocol type selects the handler, which loads a pipeline snapshot pinned
+      for the request's lifetime (step 3).
+    sources:
+      - "praxis-ai-core:docs/architecture/life-of-a-request.md:7-12"
+      - "praxis-ai-core:docs/architecture/life-of-a-request.md:48-53"
+
+  - id: classification
+    kind: label
+    elements: [classification, classification_t]
+    text: >-
+      Stage 2, AI classification: the ai_operation filter identifies the
+      operation from the HTTP method, normalized path, and protocol headers and
+      never reads the body. It runs once in the request-head phase, before any
+      downstream filter's buffered body pre-read and before the main request
+      phase.
+    sources:
+      - "ai:docs/architecture/ai-inference.md:36-48"
+
+  - id: bodyfacts
+    kind: label
+    elements: [bodyfacts, bodyfacts_t]
+    text: >-
+      Stage 3, AI body facts: a body filter under BodyMode::StreamBuffer
+      accumulates the request body and holds it back from the upstream, extracts
+      the model, stream, and store facts, and promotes them to metadata,
+      headers, and filter results. The managed owner generates the response and
+      conversation IDs and initializes state.
+    sources:
+      - "ai:docs/architecture/ai-inference.md:8-11"
+      - "ai:docs/architecture/ai-inference.md:55-58"
+      - "ai:docs/architecture/ai-inference.md:78-88"
+      - "ai:docs/architecture/ai-inference.md:123-137"
+      - "ai:docs/architecture/ai-inference.md:177-178"
+      - "praxis-ai-core:docs/architecture/body-buffering.md:23-33"
+
+  - id: policy
+    kind: label
+    elements: [policy, policy_t]
+    text: >-
+      Stage 4, the policy filter: it embeds the Praxis Policy Engine for JWT
+      and API-key authentication, authorization, identity delegation, rate
+      limiting, and data protection. On the body phase it consumes protocol
+      classifier metadata and evaluates the body as it reaches the filter, so
+      body-rewriting filters are ordered before it.
+    sources:
+      - "praxis-ai-core:docs/filters/http/security/policy.md:6"
+      - "praxis-ai-core:docs/filters/http/security/policy.md:48"
+      - "praxis-ai-core:docs/filters/http/security/policy.md:52"
+
+  - id: routing
+    kind: label
+    elements: [routing, routing_t]
+    text: >-
+      Stage 5, routing: the router filter matches path, host, and headers
+      against its routes and sets ctx.cluster; the load balancer picks an
+      endpoint from that cluster and sets ctx.upstream.
+    sources:
+      - "praxis-ai-core:docs/architecture/life-of-a-request.md:18-20"
+      - "praxis-ai-core:docs/architecture/life-of-a-request.md:104-108"
+
+  - id: upstream
+    kind: label
+    elements: [upstream, upstream_t]
+    text: >-
+      Stage 6, the upstream request: Pingora connects to the upstream or reuses
+      a pooled connection, strips hop-by-hop headers, validates the Host header,
+      and injects the proxy headers.
+    sources:
+      - "praxis-ai-core:docs/architecture/life-of-a-request.md:21-22"
+      - "praxis-ai-core:docs/architecture/life-of-a-request.md:110-120"
+
+  - id: backend
+    kind: label
+    elements: [backend, backend_t]
+    text: >-
+      The backend is the selected upstream: a native provider API or a managed
+      Azure OpenAI, AWS Bedrock, or Google Vertex AI backend.
+    sources:
+      - "praxis-ai-core:docs/architecture/life-of-a-request.md:18-21"
+      - "ai:README.md:53-59"
+
+  - id: response-filters
+    kind: label
+    elements: [resp_filters, resp_filters_t]
+    text: >-
+      Stage 7, response filters: they run in reverse order, index N to 0, and
+      only the filters that ran during the request phase run in the response
+      phase.
+    sources:
+      - "praxis-ai-core:docs/architecture/life-of-a-request.md:23-25"
+      - "praxis-ai-core:docs/architecture/life-of-a-request.md:127-132"
+      - "praxis-ai-core:docs/architecture/pipeline-concepts.md:70-84"
+
+  - id: response-body
+    kind: label
+    elements: [resp_body, resp_body_t]
+    text: >-
+      Stage 8, response body filters: they run in reverse order with the same
+      BodyMode logic as the request body, and this phase is synchronous. The
+      store filter persists the response record here, before the client sees
+      the completed response.
+    sources:
+      - "praxis-ai-core:docs/architecture/life-of-a-request.md:26-27"
+      - "praxis-ai-core:docs/architecture/life-of-a-request.md:137-140"
+      - "ai:docs/architecture/response-store.md:141-152"
+      - "ai:docs/architecture/response-store.md:211"
+
+  - id: store
+    kind: label
+    elements: [store, store_t]
+    text: >-
+      The response store is PostgreSQL or SQLite durable persistence for
+      Responses history, so retrieval and pagination survive proxy restarts.
+    sources:
+      - "ai:README.md:66-69"
+      - "ai:docs/architecture/response-store.md:3-4"
+
+  - id: phase-split
+    kind: label
+    elements: [phase_split]
+    text: >-
+      The request phase ends when Pingora connects to the upstream (step 7);
+      response processing starts with the response filters when the upstream
+      response returns (step 8).
+    sources:
+      - "praxis-ai-core:docs/architecture/life-of-a-request.md:20-27"
+
+  - id: store-note
+    kind: label
+    elements: [store_note]
+    text: >-
+      The store filter persists the record synchronously via block_in_place
+      before returning to Pingora, so the record is durable before the client
+      sees the completed response. For a streamed response it also persists the
+      SSE event log at the terminal event.
+    sources:
+      - "ai:docs/architecture/response-store.md:141-152"
+      - "ai:docs/architecture/response-store.md:168-169"
+      - "ai:docs/architecture/response-store.md:211"
+
+  - id: response-to-client
+    kind: label
+    elements: [resp_client_note]
+    text: >-
+      Stage 9: Pingora sends the response to the client, returns the upstream
+      connection to the pool, and releases the request's guard on the pinned
+      pipeline snapshot.
+    sources:
+      - "praxis-ai-core:docs/architecture/life-of-a-request.md:28-29"
+      - "praxis-ai-core:docs/architecture/life-of-a-request.md:142-143"
+
+  - id: client-to-listener
+    kind: connects
+    elements: [a_client_listener]
+    text: Clients reach the gateway through its listener.
+    sources:
+      - "ai:README.md:89-90"
+      - "praxis-ai-core:docs/architecture/life-of-a-request.md:7-12"
+
+  - id: listener-to-classification
+    kind: connects
+    elements: [a_listener_class]
+    text: >-
+      The listener's pipeline runs the AI operation classifier in the
+      request-head phase.
+    sources:
+      - "ai:docs/architecture/ai-inference.md:36-48"
+      - "praxis-ai-core:docs/architecture/life-of-a-request.md:13-15"
+
+  - id: classification-to-bodyfacts
+    kind: connects
+    elements: [a_class_bodyfacts]
+    text: >-
+      After request-head classification, a body filter's StreamBuffer pre-read
+      reads the body and extracts the routing facts.
+    sources:
+      - "ai:docs/architecture/ai-inference.md:8-11"
+      - "ai:docs/architecture/ai-inference.md:55-58"
+      - "ai:docs/architecture/ai-inference.md:123-137"
+
+  - id: bodyfacts-to-policy
+    kind: connects
+    elements: [a_bodyfacts_policy]
+    text: >-
+      Body classification and rewriting run before the policy filter, which
+      evaluates the body it receives and dispatches on the classifier metadata.
+    sources:
+      - "praxis-ai-core:docs/filters/http/security/policy.md:48"
+      - "praxis-ai-core:docs/filters/http/security/policy.md:52"
+      - "praxis-ai-core:docs/security/policy-enforcement.md:164-167"
+
+  - id: policy-to-routing
+    kind: connects
+    elements: [a_policy_routing]
+    text: >-
+      Request policy rules run before the request is forwarded, and the router
+      and load balancer select the backend after them.
+    sources:
+      - "praxis-ai-core:docs/security/policy-enforcement.md:5-6"
+      - "praxis-ai-core:docs/filters/http/security/policy.md:62"
+      - "praxis-ai-core:docs/architecture/life-of-a-request.md:13-20"
+
+  - id: routing-to-upstream
+    kind: connects
+    elements: [a_routing_upstream]
+    text: >-
+      The router and load balancer set the cluster and upstream that the
+      adapter calls.
+    sources:
+      - "praxis-ai-core:docs/architecture/life-of-a-request.md:18-23"
+      - "praxis-ai-core:docs/architecture/life-of-a-request.md:104-108"
+
+  - id: upstream-to-backend
+    kind: connects
+    elements: [a_upstream_backend]
+    text: The gateway sends the request to the selected backend.
+    sources:
+      - "praxis-ai-core:docs/architecture/life-of-a-request.md:21-22"
+      - "ai:README.md:53-59"
+
+  - id: backend-to-response-filters
+    kind: connects
+    elements: [a_backend_respfilters]
+    text: >-
+      The upstream response returns through the response filters, which run in
+      reverse order.
+    sources:
+      - "praxis-ai-core:docs/architecture/life-of-a-request.md:23-25"
+      - "praxis-ai-core:docs/architecture/life-of-a-request.md:127-132"
+
+  - id: response-filters-to-body
+    kind: connects
+    elements: [a_respfilters_respbody]
+    text: Response body filters run after the response filters, also in reverse order.
+    sources:
+      - "praxis-ai-core:docs/architecture/life-of-a-request.md:26-27"
+      - "praxis-ai-core:docs/architecture/life-of-a-request.md:137-140"
+
+  - id: response-body-to-client
+    kind: connects
+    elements: [a_respbody_client]
+    text: >-
+      Pingora sends the response to the client and returns the upstream
+      connection to the pool.
+    sources:
+      - "praxis-ai-core:docs/architecture/life-of-a-request.md:28-29"
+
+  - id: response-body-to-store
+    kind: connects
+    elements: [a_respbody_store]
+    text: >-
+      The store filter persists the response record during the response body
+      phase, before returning to Pingora.
+    sources:
+      - "ai:docs/architecture/response-store.md:141-152"
+      - "ai:docs/architecture/response-store.md:211"
+
+  - id: legend
+    kind: legend
+    elements: [lg_title, lg_blue, lg_blue_t, lg_gray, lg_gray_t, lg_orange, lg_orange_t]
