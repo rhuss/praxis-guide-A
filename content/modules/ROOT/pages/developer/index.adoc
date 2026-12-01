@@ -13,13 +13,15 @@
 // ai:docs/features.md:51-69
 // ai:docs/features.md:80-89
 // ai:docs/developing/release.md:132-142
+// ai:docs/filters/README.md:10-24
 
 Your application calls a running Praxis AI gateway with the client library it already uses.
 The gateway selects the backend, applies policy, and answers in the protocol your client speaks.
 Because the client keeps its API shape, backend selection, credential handling, and policy live in the gateway rather than in every client.
 This section takes you from the API shape that fits your client to a request path that works and that you can debug.
 
-Praxis AI is an AI gateway built on Praxis, the Rust proxy framework, that selects model backends and applies policy.
+Praxis AI is an AI gateway built on Praxis, a Rust framework for building proxy servers.
+The gateway selects model backends and applies policy.
 The xref:../index.adoc[Start here] page defines it and the other components.
 
 This section assumes a running gateway with a route your client can reach.
