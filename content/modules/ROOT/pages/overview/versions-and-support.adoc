@@ -14,7 +14,8 @@
 // ai:docs/filters/README.md:3-4
 // policy:Cargo.toml:68
 // policy:README.md:54
-// policy:README.md:61-63
+// policy:README.md:63-64
+// policy:README.md:69
 // policy:docs/content/apl/index.md:3
 // grid:Cargo.toml:25
 // grid:README.md:8
@@ -56,7 +57,7 @@ AGN also makes no general migration or mixed-version gossip compatibility guaran
 == Checking a page against its baseline
 
 Every page opens with a source block after its title.
-Each entry names a source, a path, and the lines the page relies on, in the form `praxis:Cargo.toml:29`.
+Each entry typically names a source, a path, and the lines the page relies on, in the form `praxis:Cargo.toml:29`.
 The source ids are the project names, so `praxis` means the Praxis repository and `ai` means the Praxis AI repository.
 Version values in the text render from the baseline, so no page types a version or a commit.
 To check a statement, the reader opens the named path at the pinned ref in that project's repository.
@@ -69,7 +70,7 @@ The guide follows the path from a first request to an operated deployment, and i
 
 * Writing custom filters or extensions in Rust
 * The full Authorization Policy Layer (APL) language reference
-* The exhaustive filter field reference, which the Praxis AI project generates from its filter settings
+* The exhaustive filter field reference, which the Praxis AI project publishes as the generated filter reference
 * Contributor development setup
 * Release engineering
 * Multi-region approaches that do not use Kubernetes
