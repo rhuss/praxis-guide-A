@@ -173,12 +173,12 @@ podman run --rm --platform linux/amd64 --network praxis-net \
 ----
 // expect: exit 0
 
-. Start the proxy with port 8080 published to the host and JSON logging enabled.
+. Start the proxy with port 8080 published on loopback and JSON logging enabled.
 +
 [source,bash,subs="attributes+"]
 ----
 podman run -d --name praxis-proxy --platform linux/amd64 \
-  --network praxis-net -p 8080:8080 \
+  --network praxis-net -p 127.0.0.1:8080:8080 \
   -e PRAXIS_LOG_FORMAT=json \
   -v "$PWD/praxis.yaml:/etc/praxis/config.yaml:ro,Z" \
   ghcr.io/praxis-proxy/praxis:{praxis-version}
