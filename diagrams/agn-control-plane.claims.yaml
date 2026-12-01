@@ -160,11 +160,13 @@ claims:
     kind: label
     elements: [request_note]
     text: >-
-      No request reads Kubernetes, SWIM, CRDT, or the AGN Operator; each
-      request serves from the loaded snapshot.
+      No request reads Kubernetes, SWIM, CRDT, or the AGN Operator. The edge
+      gateway serves from the loaded snapshot and the provider gateway
+      validates its local route.
     sources:
       - "grid:docs/architecture/overview.md:36-37"
       - "grid:docs/architecture/routing.md:164-166"
+      - "grid:docs/architecture/routing.md:909-914"
       - "ai:docs/filters/routing/intelligent_route.md:609-620"
 
   - id: peer-signal-label
