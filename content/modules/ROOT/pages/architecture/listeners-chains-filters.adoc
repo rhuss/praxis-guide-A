@@ -26,8 +26,10 @@
 // praxis:docs/filters/branch-chains.md:412-432
 // praxis:crates/filter/src/context.rs:319-329
 // praxis:crates/filter/src/context.rs:353-363
+// praxis:crates/filter/src/context.rs:393-402
 // praxis:crates/filter/src/context.rs:404-423
 // praxis:crates/filter/src/context.rs:1113-1127
+// praxis:docs/filters/README.md:401-410
 // praxis:crates/filter/src/pipeline/checks.rs:21-22
 // praxis:crates/filter/src/pipeline/checks.rs:145-166
 // praxis:crates/filter/src/pipeline/checks.rs:194-212
@@ -37,9 +39,9 @@
 A listener is an address that a Praxis process binds and listens on, together with the filter chains that process its traffic.
 A filter chain is a named, reusable group of filters declared in YAML, and a filter is one processing unit in the pipeline.
 A pipeline is the flat runtime list of filter entries that the listener executes.
-The three terms nest: the listener selects chains, the chains group filter entries, and the selected chains become one pipeline at startup.
+The core terms nest: the listener selects chains, the chains group filter entries, and the selected chains become one pipeline at startup.
 
-== The three terms
+== The core terms
 
 [cols="1,3",options="header"]
 |===
@@ -135,7 +137,7 @@ Each hook returns a `FilterAction`.
 Request conditions use `conditions` with `when` and `unless` and match fields such as path, method, and headers.
 Fields within a condition are ANDed, and all conditions on an entry must pass.
 Response conditions use `response_conditions` and match response status and headers.
-A named chain can also declare a chain-level `conditions` block, which is prepended to each filter's own conditions and combines with them under AND semantics.
+A named chain can also declare a chain-level `conditions` block, which is prepended to each filter's own request conditions and combines with them under AND semantics.
 
 A filter communicates an outcome to the pipeline by writing key-value pairs to a `FilterResultSet` under its type name.
 Branch conditions (`on_result`) read those results after the filter runs and before the pipeline advances.
@@ -162,20 +164,22 @@ A filter that needs body access belongs on the main pipeline path, and validatio
 The pipeline build validates filter ordering before the pipeline runs: the router precedes the load balancer, clusters align, and security filters follow their placement rules.
 Validation runs at startup and again on a dynamic config reload, and the `--validate` flag exercises the same path, including filter pipeline construction and ordering checks.
 
-A `load_balancer` without a preceding router or other cluster-selecting filter fails validation, because every request would fail with `no cluster selected`.
+A `load_balancer` without a preceding router or other cluster-selecting filter fails validation, because every request would fail with `no cluster selected`, unless the load balancer uses `cluster_source: bound_upstream`.
 Cluster alignment means that the `load_balancer` that consumes `ctx.cluster` defines every cluster a filter selects.
-A selected cluster that no load balancer defines is an error.
-A security filter cannot carry request conditions, because those conditions would bypass the filter for non-matching requests.
+A selected cluster that no load balancer defines is an error when the pipeline contains at least one load balancer; a pipeline with none may route by static upstream.
+A security filter cannot carry request conditions, because those conditions would bypass the filter for non-matching requests; `insecure_options.skip_pipeline_checks.conditional_security` overrides this check.
 A security filter also cannot set `failure_mode: open`, because runtime errors would then bypass security enforcement; `insecure_options.allow_open_security_filters` demotes that error to a warning.
 
 == What a filter keeps across a request
 
-Filters share request state through four context containers.
+Filters share request state through five context containers.
 `extensions` holds typed request-scoped values keyed by `TypeId`, so only one value per concrete type is stored.
 Values persist across all Pingora lifecycle phases, and filters use private newtypes to avoid collisions between independent filters.
 
 `filter_metadata` holds durable string key-value metadata that also persists across all phases, including logging.
 Unlike `filter_results`, it survives the entire request.
+
+`structured_metadata` holds structured per-request metadata keyed by namespace, for filters that pass structured data across lifecycle phases.
 
 `filter_results` holds the per-filter result sets that branch conditions read.
 The pipeline clears them after branch evaluation at each filter.
