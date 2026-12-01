@@ -1,4 +1,182 @@
 = Policy evaluation
-:guide-no-sources:
 
-// STUB
+// Sources:
+// praxis-ai-core:docs/filters/http/security/policy.md:6
+// praxis-ai-core:docs/filters/http/security/policy.md:8
+// praxis-ai-core:docs/filters/http/security/policy.md:20
+// praxis-ai-core:docs/filters/http/security/policy.md:22
+// praxis-ai-core:docs/filters/http/security/policy.md:26
+// praxis-ai-core:docs/filters/http/security/policy.md:30
+// praxis-ai-core:docs/filters/http/security/policy.md:34
+// praxis-ai-core:docs/filters/http/security/policy.md:36
+// praxis-ai-core:docs/filters/http/security/policy.md:38
+// praxis-ai-core:docs/filters/http/security/policy.md:40
+// praxis-ai-core:docs/filters/http/security/policy.md:48
+// praxis-ai-core:docs/filters/http/security/policy.md:50
+// praxis-ai-core:docs/filters/http/security/policy.md:52
+// praxis-ai-core:docs/filters/http/security/policy.md:58
+// praxis-ai-core:docs/filters/http/security/policy.md:62
+// praxis-ai-core:docs/filters/http/security/policy.md:66
+// praxis-ai-core:docs/filters/http/security/policy.md:82
+// praxis-ai-core:docs/filters/http/security/policy.md:100
+// praxis-ai-core:docs/filters/http/security/policy.md:106
+// praxis-ai-core:docs/filters/http/security/policy.md:114
+// praxis-ai-core:docs/filters/http/security/policy.md:119-120
+// praxis-ai-core:docs/security/policy-enforcement.md:3-8
+// praxis-ai-core:docs/security/policy-enforcement.md:12-20
+// praxis-ai-core:docs/security/policy-enforcement.md:22-26
+// praxis-ai-core:docs/security/policy-enforcement.md:33-37
+// praxis-ai-core:docs/security/policy-enforcement.md:39-51
+// praxis-ai-core:docs/security/policy-enforcement.md:53-65
+// praxis-ai-core:docs/security/policy-enforcement.md:92-100
+// praxis-ai-core:docs/security/policy-enforcement.md:127-138
+// praxis-ai-core:docs/security/policy-enforcement.md:150-168
+// ai:Cargo.toml:122-126
+// ai:Cargo.toml:132
+// praxis:Cargo.toml:77
+// policy:Cargo.toml:67-68
+// policy:docs/content/overview.md:25-30
+// policy:docs/content/apl/index.md:30-46
+// policy:docs/content/apl/index.md:96-120
+// policy:docs/content/apl/index.md:185-206
+// policy:docs/content/apl/pdp.md:3-7
+// policy:docs/content/apl/pdp.md:11-15
+// policy:docs/content/apl/pdp.md:38-40
+// policy:docs/content/identity-delegation.md:22-28
+// policy:docs/content/identity-delegation.md:34-38
+// policy:docs/content/identity-delegation.md:52-61
+// policy:docs/content/apl/tainting.md:18-40
+// policy:docs/content/apl/tainting.md:42-60
+// policy:docs/content/apl/elicitation.md:56-75
+// policy:docs/content/auditing.md:12-32
+// policy:docs/content/auditing.md:79-96
+// policy:docs/content/auditing.md:105-107
+
+The `policy` filter embeds the Praxis Policy Engine (PPE) and runs it in process on the request path.
+The engine runs in process as linked Rust crates, so every decision happens inside the Praxis process that carries the request.
+The filter is compiled in with the `policy-engine` feature.
+Praxis AI forwards that feature from its own manifest, where it is on by default and off in the FIPS build.
+A build without it leaves the filter out entirely.
+
+Being compiled in does not make the filter run.
+The standard Praxis build includes PPE and its builtin plugins, and the filter becomes active only when a listener's filter chain names `policy` and the entry points at a policy document through `config_path`.
+The proxy and the engine keep separate configuration documents.
+`praxis.yaml` declares listeners, upstreams, and filter chains, and its `policy` entry sets `config_path`.
+`policy.yaml` declares the plugins, identity sources, routes, and rules that the filter loads.
+
+A policy document is loaded once when the filter is constructed.
+Misconfigured policy is rejected at server startup rather than at the first request that reaches it.
+
+== The order of work
+
+PPE resolves the caller's identity, evaluates the policy attached to the operation, and applies the resulting effects before anything reaches the backend.
+The engine's route phases make the enforcement order explicit.
+A route runs `args`, then `authorization.pre_invocation`, then `result`, then `authorization.post_invocation`, and the first `deny` in any phase halts that phase and every later one.
+
+=== Identity
+
+Identity resolution comes first.
+Each `identity.resolve` plugin reads one credential from a header, a cookie, or a query parameter and lands a typed identity in a slot.
+Resolvers are additive, so one request can carry a user token and a workload SVID and have both validated.
+The slots are `subject` for the human user, `client` for the calling application, and `caller_workload` for the calling service.
+
+The filter accepts independently validated user, agent, and workload identities.
+JWTs arrive as OIDC tokens or SPIFFE JWT-SVIDs.
+Opaque API keys are resolved through a file or HTTP directory.
+The JWT plugin maps verified OIDC claims into identity attributes through `claim_mapper` presets or an inline `claim_map`.
+
+A policy that configures `rate_limits:` brackets identity resolution.
+`ratelimit.pre_identity` runs once per request before the first identity resolution, on the HTTP coordinates and the request as first received.
+`ratelimit.post_identity` runs once after the last resolution, on the final route and the resolved identity, before authorization and forwarding.
+
+=== Authorization
+
+Authorization evaluates the rules of the route that the operation resolves to.
+A `pre_invocation` entry is a rule in one of two forms.
+`require(predicate)` denies unless the predicate holds.
+`predicate: effect` runs the effect when the predicate holds, and a denial can carry a reason and a code that reach the caller and the audit log.
+
+APL predicates handle attribute checks such as roles, permissions, scopes, and comparisons.
+Relationship questions, for example whether a user is on the team that owns a repository, go to a Policy Decision Point.
+APL makes the coarse gate and the decision point makes the fine-grained call: the cheap predicate runs first, and PPE evaluates the embedded Cedar, CEL, or OPA/Rego policy only if it passes.
+
+=== Delegation
+
+A `delegate(...)` step runs a `token.delegate` plugin that mints the credential attached to the upstream call.
+The step sits inside the authorization phase, and its `subject:` chooses what the minted token speaks for.
+`user` is the default and exchanges the user's token under RFC 8693.
+`caller_workload` has the calling agent authenticate as itself with an RFC 7523 client assertion and then scopes the result down.
+`this_workload` uses an RFC 6749 client credentials grant with no inbound credential.
+
+The minted token carries the audience and permissions the step requests.
+As an alternative to token exchange, `delegator/vault` retrieves a personal access token or API key from Vault KV v2 and returns it as the upstream credential.
+
+=== Data controls
+
+The `result` phase transforms what comes back before the caller sees it.
+Field pipelines validate types and constraints and apply transforms such as `mask(N)`, `redact`, `redact(!predicate)`, `omit`, and `hash`.
+
+Session taint carries a decision across calls.
+A `taint` effect attaches a label to the session, labels are monotonic once set, and a later route reads them through `security.labels`.
+A `session`-scoped label persists for the whole session across requests, so a route can refuse an operation even when its own payload is clean.
+
+Out-of-band approval suspends a call instead of denying it.
+The approval channel is OIDC CIBA: the first arrival registers the intent, opens the backchannel, and returns a correlation id, and the caller retries with that id.
+While the approval is pending the decision stays `Allow` with a pending marker, the caller receives a retry signal, and the request is forwarded only when the decision is `Allow` and nothing is pending.
+Expiry, a channel error, a genuine denial, or a failed validation all fail closed.
+
+Redaction, masking, and response inspection depend on the filter's `body_access` tier.
+The default is `read_only`, which lets policy inspect request bodies but discards mutations.
+`read_write` enables the JSON-RPC re-serialization round-trip so field mutators rewrite the upstream request body and the downstream response, and it also enables response rules on tool, prompt, and resource results.
+The round-trip covers JSON-RPC bodies; field mutators do not rewrite inference request or response bodies.
+
+=== Audit
+
+Auditing records two different things.
+A decision record says how the pipeline ruled on one request: which plugins ran, what each did, and whether the request was allowed or blocked.
+An effect record says what a plugin did to the outside world, such as minting a token at an identity provider.
+Effects are recorded before the fact, because they outlive the request and cannot be undone.
+Both records are off until configured.
+
+A sink is a plugin that the engine hands each record to, and it only serializes the record.
+The engine builds the records and owns when they are emitted.
+Emission happens once per invocation at the engine's return points, so allow, deny, and modify each produce one record.
+The reference `audit-logger` sink writes to `stderr` or to `tracing`, and the reference `ocsf-audit` sink exports each record to `stderr`, `stdout`, an append-only file, or `tracing`.
+
+== Fail-closed defaults
+
+A policy misconfiguration or an unresolved model denies the request instead of admitting it.
+Policies with `llm:` routes authorize the top-level request `model` through `cmf.llm_input`, and missing, unlisted, and ambiguous models fail closed.
+`llm.require_model` and `llm.require_route` both default to true, so a request without a usable model or with a model no `llm:` route selects is denied.
+
+The gate for a misconfigured chain is also closed by default.
+`require_protocol_metadata` defaults to true, and it rejects a request that reaches the body hook without `mcp.method` metadata.
+That absence means either the protocol classifier is missing from the chain or it is ordered after `policy`, and either one would bypass MCP policy silently.
+
+A build mismatch fails at load rather than at request time.
+A policy that names a plugin kind the build did not compile in fails to load, and so does any policy document that the filter rejects at construction.
+
+== Where the filter sits in the chain
+
+Request rules run before the request is forwarded, and a denial ends the request there.
+The filter evaluates the body as the body reaches it, so any filter that rewrites the body is ordered before `policy`.
+The reverse holds for the request line and headers: `policy` is placed before `path_rewrite`, `url_rewrite`, and header-rewriting filters, so the request it authorizes is the one the client sent.
+
+MCP traffic needs the protocol classifier ahead of the filter.
+On the body phase the filter consumes the classifier's metadata to dispatch the matching hook chain, and MCP policy depends on the classifier publishing `mcp.method` before `policy` evaluates the body.
+Inference authorization does not need the classifier, because it reads the top-level `model` instead.
+
+Body-processing policy filters belong on the main pipeline path, because branch chains do not run body hooks.
+
+== Versions and the policy release line
+
+The Praxis AI image runs PPE at version {ai-ppe-version}.
+The standalone Praxis image embeds PPE at version {praxis-ppe-version}, so one policy document does not describe both artifacts.
+The policy pages in this guide target the AI gateway's engine.
+The Praxis Policy Engine release line these pages cite is {policy-version}.
+
+== Read next
+
+xref:../configurer/policy-model.adoc[The policy model and a first policy] covers the policy document that the filter loads.
+xref:../architecture/life-of-a-request.adoc[Life of a request] places the filter in the wider request path.
+xref:../architecture/routing-and-backends.adoc[Routing and backend selection] covers how the request reaches a backend after policy allows it.
