@@ -65,6 +65,7 @@
 // ai:docs/guides/routing.md:3-5
 // ai:docs/guides/routing.md:46
 // ai:docs/guides/routing.md:48-51
+// ai:docs/guides/routing.md:74-76
 
 Routing in Praxis happens in two stages.
 A cluster-selecting filter decides which group of backends serves the request, and the load balancer decides which endpoint inside that group receives it.
@@ -94,7 +95,8 @@ The resolved value must be a single `host:port` authority.
 == Endpoint selection and health
 
 Each cluster chooses its load-balancing strategy independently, and the default is `round_robin`.
-The four strategies the load-balancing documentation describes are round robin, least connections, P2C, and consistent hash.
+The load-balancing guide describes four starting strategies: round robin, least connections, P2C, and consistent hash.
+The filter documentation lists additional accepted strategy names beyond these four.
 
 Round robin cycles through endpoints in a fixed order, and each endpoint receives traffic proportional to its weight.
 Least connections routes each request to the endpoint with the fewest active in-flight requests, and a tie goes to the higher-weight endpoint.
@@ -105,9 +107,11 @@ Weights are relative integers with a minimum of 1, and every strategy respects t
 All strategies are health-aware: the load balancer filters the endpoint list before selection when health state is available.
 Active health checks run per cluster, and only clusters with a `health_check` block are monitored.
 A cluster without a health check block is always considered healthy.
+
 HTTP probes request a path and compare the response status, TCP probes open a connection, and gRPC probes call the health service.
 Consecutive successes and failures against configurable thresholds move an endpoint between healthy and unhealthy.
 Passive checks reuse real request outcomes: a 5xx status or a failed connection counts as a failure, and any status below 500 counts as a success.
+
 When every endpoint in a cluster is unhealthy, the load balancer enters panic mode, ignores health state, and routes to all endpoints with the configured strategy.
 Panic mode ends when health checks recover at least one endpoint.
 Without health checks configured, all endpoints are always considered available.
@@ -116,7 +120,7 @@ Retries belong to the cluster.
 When no retry policy is set, the legacy behavior retries connect failures for idempotent methods, with 3 attempts and a 64 KiB body.
 `retry_policy.allow_non_idempotent` extends retries to POST and PATCH when it is set.
 Endpoint reselection on retry is enabled only for a configured retry policy; the legacy default retries the same endpoint.
-A route can also carry a per-route retry policy that overrides the cluster policy.
+A route can also carry a per-route retry policy override.
 
 The load balancer reads the cluster's connection settings as well:
 
@@ -131,7 +135,7 @@ All these fields are optional, and omitted fields use Pingora's built-in default
 == AI provider routing
 
 Praxis AI adds filters that turn AI request facts into cluster selection before the load balancer runs.
-The routing path selects the endpoint and can rewrite the model string; it does not translate the protocol.
+The routing path ends in endpoint selection, and it can rewrite the model string; it does not translate the protocol.
 The two-stage split still holds: an AI selector writes the cluster, and the load balancer picks the endpoint and owns health checks and retries.
 
 The selectors read a small allowlist of request facts.
@@ -145,6 +149,7 @@ It refuses a body that repeats its top-level `model` with HTTP 400 before anythi
 MCP tool lookup takes precedence over the model header, and only a `tools/call` message routes, with a valid `mcp.name`.
 Otherwise the filter matches `inference_model` candidates by the promoted model header.
 It selects a cluster, not an endpoint within that cluster.
+
 A versioned overlay can attach a provider profile with `api_format`, `path`, and `target_model`; the supported formats are `openai-chat` and `messages`.
 
 `provider_route` is the provider-side counterpart.
@@ -155,6 +160,7 @@ It requires downstream mTLS and a preceding `peer_identity_trust` filter, becaus
 A match rewrites the JSON body model and records the client model ID for metering and provider response adapters.
 It stages the cluster during body pre-read and selects it during the request phase.
 A body that repeats its top-level `model` is refused with HTTP 400, so an ambiguous body selects neither a mapping nor the fallback.
+
 The filter does not restore the client-facing model ID in responses.
 A provider that echoes the model it served therefore returns the target model, unless a response adapter reads the client ID back from the `model_to_provider.client_model` metadata key.
 
