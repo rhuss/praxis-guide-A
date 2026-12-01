@@ -21,16 +21,20 @@
 // policy:README.md:12-17
 // policy:README.md:19-31
 // grid:README.md:3-9
+// grid:README.md:44-46
 // grid:docs/architecture/overview.md:3-17
+// grid:docs/architecture/routing.md:888-891
+// grid:docs/architecture/routing.md:906-914
 // grid:docs/technical-preview-scope.md:1-7
 // praxis-ai-core:docs/filters/http/security/policy.md:6
 // praxis-ai-core:docs/filters/http/security/policy.md:34
 
-You can run a standalone Praxis proxy, then the Praxis AI gateway on its own released artifact.
-On that path, you protect model and tool calls with the Praxis Policy Engine and operate the deployment, including the optional AI Grid Network multi-region control plane.
+The reader can run a standalone Praxis proxy, then the Praxis AI gateway on its own released artifact.
+On that path, the reader protects model and tool calls with the Praxis Policy Engine and operates the deployment, including the optional AI Grid Network multi-region control plane.
 
-The products release on separate lines.
+The projects release on separate lines.
 The standalone Praxis {praxis-version} release embeds Praxis Policy Engine {praxis-ppe-version}, while the Praxis AI {ai-version} release embeds Praxis Policy Engine {ai-ppe-version} and pins its own Praxis snapshot ({praxis-ai-core-commit-short}).
+A single version number does not describe both artifacts, so guidance written for one release can be wrong for the other.
 Each page is verified against the release tag of the artifact it describes.
 
 == What the parts are
@@ -40,19 +44,19 @@ It proxies HTTP and TCP traffic through that pipeline, with TLS termination on l
 
 **Praxis AI** is an AI gateway built on Praxis: a proxy that selects model backends and applies policy.
 It classifies, transforms, and routes traffic through one policy-driven gateway while clients keep their provider-native protocols.
-It routes by API format, model, or tool name and translates between provider APIs.
+It routes by API format, model, or MCP tool name and translates between provider APIs.
 
 **Praxis Policy Engine** is a policy evaluator for Praxis that covers standard policy use cases as well as AI inference and agents.
 It resolves user, agent, and workload identities, evaluates authorization, delegates credentials to upstream services, controls data in transit, and emits an audit event for every decision.
 
 **AI Grid Network (AGN)** is a technical preview: a control plane that connects inference providers across Kubernetes clusters, cloud services, and external APIs and prepares routing state for Praxis AI gateways without proxying their requests.
-Its operator discovers participating sites, tracks provider availability, and publishes a routing overlay that each gateway loads to select a provider for a request.
+Its operator discovers participating sites, tracks provider availability, and publishes a routing overlay that the consumer or edge gateway loads to select a provider for a request.
 
 == How they fit and why together
 
 Praxis supplies the proxy runtime, listeners, TLS, load balancing, and filter framework, and Praxis AI packages the AI-specific filters and server on top of it.
 The `policy` filter embeds the policy engine, and the engine runs in process as linked Rust crates.
-AGN runs beside the gateways: its operator publishes a routing overlay, each gateway selects a provider locally from that overlay, and the operator stays outside the request path.
+AGN runs beside the gateways: its operator publishes a routing overlay, the consumer or edge gateway selects a provider locally from that overlay, and the operator stays outside the request path.
 
 The shared runtime is the reason to run the projects together.
 The proxy and the gateway use one framework for listeners, TLS, load balancing, and filters, and the AI gateway adds classification, provider routing, and protocol translation.
@@ -65,7 +69,7 @@ image::praxis-stack.svg["The Praxis stack: clients and agents, the Praxis AI gat
 
 == Ways to run it
 
-* xref:overview/first-run.adoc[First run] walks you through the standalone Praxis proxy, from pulling the released image to a first proxied request.
+* xref:overview/first-run.adoc[First run] walks through the standalone Praxis proxy, from pulling the released image to a first proxied request.
 * xref:admin/deploy-gateway.adoc[Deploy the AI gateway] deploys Praxis AI and sends a first model request.
 * xref:admin/multi-region.adoc[Multi-region with AGN] adds AGN as a control plane, so gateways in several Kubernetes clusters select among providers across sites.
 
@@ -76,6 +80,7 @@ xref:overview/deployment-shapes.adoc[Choose your deployment shape] compares the 
 Praxis is pre-v1, and its security policy marks every 0.x release unsupported.
 Praxis AI is alpha software, and its APIs, configuration, and operational behavior may change before a 1.0 release.
 AGN is a technical preview.
+
 The projects release independently: the Praxis and Praxis AI artifacts embed different Praxis snapshots and policy engine versions.
 The guide pins each project at its release tag and names the Praxis snapshot the AI release embeds, so gateway runtime pages describe the code the AI image runs.
 

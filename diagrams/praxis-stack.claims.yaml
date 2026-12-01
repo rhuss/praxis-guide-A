@@ -31,6 +31,7 @@ claims:
       Completions traffic without changing their API shape.
     sources:
       - "ai:README.md:9-13"
+      - "ai:README.md:41-43"
       - "ai:README.md:89-90"
 
   - id: agents

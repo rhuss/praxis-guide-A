@@ -7,7 +7,7 @@ Run: 2026-12-01-create. Sources pinned in `baseline.yaml`; the existing site is 
 
 ### Problem
 
-Praxis is pre-v1 software, and its published documentation is assembled from four independently versioned repositories into one reference site (`existing-site:README.md`, `existing-site:data/docs_versions.json`). A reader who wants to run it end to end has to join a proxy quickstart, an AI gateway quickstart, a policy filter reference, and a multi-region preview from different release lines, with no single path from a first request to an operating deployment (`existing-site:content/guides/_index.md`, `existing-site:content/gateway/_index.md`). The released artifacts do not compose into one tested set: the standalone Praxis 0.8.0 image embeds Policy Engine 0.6.0 (`praxis:Cargo.toml:77`), while the Praxis AI 0.13.0 image embeds a Praxis snapshot 191 commits after that tag and Policy Engine 0.7.0 (`ai:Cargo.toml:132`, `ai:Cargo.lock:4035-4037`).
+Praxis and Praxis AI release on separate lines, and their released artifacts embed different Praxis snapshots and policy engine versions (`praxis:Cargo.toml:77`, `ai:Cargo.toml:132`, `ai:Cargo.lock:4035-4037`). A reader who follows one product's version as if it described both gets a combination no release ships, so a proxy-and-gateway deployment has no single version claim that covers it. The existing documentation is assembled from four independently versioned repositories into one reference site (`existing-site:README.md`), which is input context for this guide, not a citable claim on a shareable page.
 
 ### Outcome
 
