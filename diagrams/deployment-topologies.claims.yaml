@@ -64,9 +64,9 @@ claims:
     kind: label
     elements: [proxy_a]
     text: >
-      A standalone Praxis proxy supplies listeners, TLS, load balancing, and a
-      filter framework.
-    sources: ["praxis:README.md:11", "ai:README.md:96-101", "ai:README.md:153-155"]
+      A standalone Praxis proxy supplies listeners, TLS, load balancing, and
+      filter chains.
+    sources: ["praxis:README.md:11", "ai:README.md:96-101", "ai:README.md:153-155", "praxis-ai-core:docs/architecture/overview.md:94-97"]
   - id: standalone-backends
     kind: label
     elements: [backend_a]
@@ -88,7 +88,7 @@ claims:
     kind: label
     elements: [listener_b]
     text: The gateway accepts traffic through Praxis listeners with TLS and HTTP.
-    sources: ["ai:README.md:96-98", "ai:README.md:153-155", "grid:docs/architecture/overview.md:15-17"]
+    sources: ["ai:README.md:96-98", "ai:README.md:153-155", "grid:docs/architecture/overview.md:15-17", "praxis:docs/operating/configuration.md:132"]
   - id: gateway-policy
     kind: label
     elements: [policy_b]
@@ -104,7 +104,7 @@ claims:
     elements: [providers_b]
     text: >
       Model providers include managed Azure OpenAI, AWS Bedrock, and Google
-      Vertex AI, and native backends.
+      Vertex AI, and self-hosted and native backends.
     sources: ["ai:README.md:47-59"]
   - id: gateway-note
     kind: label
