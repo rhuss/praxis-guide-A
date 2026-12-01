@@ -1,4 +1,190 @@
 = Listeners, filter chains, and filters
-:guide-no-sources:
 
-// STUB
+// Sources:
+// praxis:docs/architecture/pipeline-concepts.md:11-18
+// praxis:docs/architecture/pipeline-concepts.md:20-34
+// praxis:docs/architecture/pipeline-concepts.md:36-67
+// praxis:docs/architecture/pipeline-concepts.md:68-78
+// praxis:docs/architecture/pipeline-concepts.md:80-99
+// praxis:docs/architecture/pipeline-concepts.md:101-121
+// praxis:docs/architecture/pipeline-concepts.md:138-170
+// praxis:docs/architecture/pipeline-concepts.md:207-224
+// praxis:docs/operating/configuration.md:24-42
+// praxis:docs/operating/configuration.md:240-297
+// praxis:docs/operating/configuration.md:308-313
+// praxis:docs/operating/configuration.md:437-473
+// praxis:docs/filters/README.md:3-11
+// praxis:docs/filters/README.md:40-46
+// praxis:docs/filters/README.md:73-97
+// praxis:docs/filters/README.md:103-106
+// praxis:docs/filters/README.md:246-288
+// praxis:docs/filters/README.md:547-570
+// praxis:docs/filters/README.md:699-708
+// praxis:docs/filters/branch-chains.md:67-82
+// praxis:docs/filters/branch-chains.md:91-140
+// praxis:docs/filters/branch-chains.md:187-206
+// praxis:docs/filters/branch-chains.md:412-432
+// praxis:crates/filter/src/context.rs:319-329
+// praxis:crates/filter/src/context.rs:353-363
+// praxis:crates/filter/src/context.rs:404-423
+// praxis:crates/filter/src/context.rs:1113-1127
+// praxis:crates/filter/src/pipeline/checks.rs:21-22
+// praxis:crates/filter/src/pipeline/checks.rs:145-166
+// praxis:crates/filter/src/pipeline/checks.rs:194-212
+// praxis:crates/filter/src/pipeline/checks.rs:270-292
+// praxis:crates/filter/src/pipeline/checks.rs:355-392
+
+A listener is an address that a Praxis process binds and listens on, together with the filter chains that process its traffic.
+A filter chain is a named, reusable group of filters declared in YAML, and a filter is one processing unit in the pipeline.
+A pipeline is the flat runtime list of filter entries that the listener executes.
+The three terms nest: the listener selects chains, the chains group filter entries, and the selected chains become one pipeline at startup.
+
+== The three terms
+
+[cols="1,3",options="header"]
+|===
+| Term | Role
+
+| Listener
+| Binds an address and lists the chains to apply.
+Its `name` identifies it and resolves its pipeline at startup.
+A listener has a required `name`, an `address`, optional `tls`, an optional `protocol` that defaults to `http`, and a list of `filter_chains`.
+An HTTP listener requires at least one filter chain, while a TCP listener may omit chains when it routes through an `upstream` or a `cluster`.
+
+| Filter chain
+| A named group of filters declared under `filter_chains`.
+A chain has a `name` and an ordered list of `filters`, and a listener references it by name.
+Chains are a configuration-only concept.
+
+| Filter
+| A processing unit that implements `HttpFilter` or `TcpFilter`.
+HTTP filters implement request and response hooks, and TCP filters implement `on_connect` and `on_disconnect`.
+
+| Pipeline
+| The flat runtime list of filter entries that a listener executes.
+The build concatenates the chains the listener references, in the order the listener lists them.
+|===
+
+Every filter belongs to exactly one protocol level.
+An HTTP listener accepts both HTTP and TCP filters because HTTP includes the TCP level, while a TCP listener accepts only TCP filters.
+Pipeline validation enforces this.
+
+== From chains to one pipeline
+
+Chains exist only in configuration.
+At startup, all chains a listener references are concatenated into one flat pipeline.
+The build resolves a chain lookup table, concatenates each listener's chains, and instantiates the filters and resolves branch chains.
+It then applies body limits, the health registry, and KV stores, and validates filter ordering.
+
+Two consequences follow from the flattening.
+Chain boundaries disappear at runtime, so a filter cannot be traced back to the chain that declared it.
+Filter entry names span the entire pipeline, so a branch in one chain can rejoin at a filter declared in another chain.
+
+The annotated example shows the nesting.
+The listener `web` references the `observability` and `routing` chains, so its pipeline runs `request_id`, `access_log`, `router`, and `load_balancer`.
+
+[source,yaml]
+----
+listeners:
+  - name: web
+    address: "0.0.0.0:8080"
+    filter_chains:
+      - observability
+      - routing
+
+filter_chains:
+  - name: observability
+    filters:
+      - filter: request_id
+      - filter: access_log
+
+  - name: routing
+    filters:
+      - filter: router
+        routes:
+          - path_prefix: "/api/"
+            cluster: api
+          - path_prefix: "/"
+            cluster: web
+      - filter: load_balancer
+        clusters:
+          - name: api
+            endpoints: ["127.0.0.1:4000"]
+          - name: web
+            endpoints:              # multi-line form
+              - "127.0.0.1:3000"   # (equivalent to inline
+              - "127.0.0.1:3001"   #  array above)
+----
+
+== Filter roles and execution order
+
+Filters run in phases.
+Request filters run forward from index 0 to N, and response filters run in reverse from N to 0.
+Only filters that executed in the request phase run in the response phase.
+A filter skipped by a condition or by a skip-to branch is also skipped in the response phase and the ordinary body hooks.
+Request body filters run forward, response body filters run in reverse, and a filter that returns `BodyDone` is skipped on later body chunks.
+
+A `StreamBuffer` pre-read is the exception to the skipping order.
+It runs the request-body hooks before the request phase, so a filter can have read the body before a later branch skips it.
+
+Each hook returns a `FilterAction`.
+`Continue` passes control to the next filter, `Reject` stops the pipeline and responds now, and `Release` forwards accumulated `StreamBuffer` data to the upstream.
+
+== Conditions and branch chains
+
+Request conditions use `conditions` with `when` and `unless` and match fields such as path, method, and headers.
+Fields within a condition are ANDed, and all conditions on an entry must pass.
+Response conditions use `response_conditions` and match response status and headers.
+A named chain can also declare a chain-level `conditions` block, which is prepended to each filter's own conditions and combines with them under AND semantics.
+
+A filter communicates an outcome to the pipeline by writing key-value pairs to a `FilterResultSet` under its type name.
+Branch conditions (`on_result`) read those results after the filter runs and before the pipeline advances.
+The results are per filter, and the pipeline clears them after branch evaluation at each filter, so they do not persist to later filters.
+A branch sees only its host filter's results.
+
+A branch chain diverts execution when its condition matches.
+The rejoin value decides where the pipeline resumes:
+
+- `next` (default) continues with the filter after the branch point.
+- `terminal` or `client` stops the pipeline.
+- A filter entry name that lies ahead skips forward to that filter.
+- A filter entry name that lies behind re-enters that filter and requires `max_iterations`.
+
+A filter inside the branch can also reject the request, which stops the pipeline and responds.
+A branch condition names the filter type name from `HttpFilter::name()`, while a rejoin target names the filter entry name from the `name:` field.
+Multiple branches on one filter are evaluated in order, and the first match with a rejoin other than `next` wins.
+
+Body hooks do not run for filters inside a branch chain.
+A filter that needs body access belongs on the main pipeline path, and validation rejects a branch filter that declares body access.
+
+== Ordering validation at build time
+
+The pipeline build validates filter ordering before the pipeline runs: the router precedes the load balancer, clusters align, and security filters follow their placement rules.
+Validation runs at startup and again on a dynamic config reload, and the `--validate` flag exercises the same path, including filter pipeline construction and ordering checks.
+
+A `load_balancer` without a preceding router or other cluster-selecting filter fails validation, because every request would fail with `no cluster selected`.
+Cluster alignment means that the `load_balancer` that consumes `ctx.cluster` defines every cluster a filter selects.
+A selected cluster that no load balancer defines is an error.
+A security filter cannot carry request conditions, because those conditions would bypass the filter for non-matching requests.
+A security filter also cannot set `failure_mode: open`, because runtime errors would then bypass security enforcement; `insecure_options.allow_open_security_filters` demotes that error to a warning.
+
+== What a filter keeps across a request
+
+Filters share request state through four context containers.
+`extensions` holds typed request-scoped values keyed by `TypeId`, so only one value per concrete type is stored.
+Values persist across all Pingora lifecycle phases, and filters use private newtypes to avoid collisions between independent filters.
+
+`filter_metadata` holds durable string key-value metadata that also persists across all phases, including logging.
+Unlike `filter_results`, it survives the entire request.
+
+`filter_results` holds the per-filter result sets that branch conditions read.
+The pipeline clears them after branch evaluation at each filter.
+
+`filter_state` holds typed per-filter state that persists across all lifecycle phases.
+It uses the stable filter invocation ID as its key, which is unique within the request's pinned pipeline, so multiple instances of the same filter type get independent state.
+
+== Read next
+
+xref:../architecture/life-of-a-request.adoc[Life of a request] walks one request through the pipeline these terms build.
+xref:../architecture/routing-and-backends.adoc[Routing and backend selection] covers the router and load balancer in detail.
+xref:../configurer/configuration-model.adoc[The configuration model] covers the configuration file that declares listeners, chains, and filters.
