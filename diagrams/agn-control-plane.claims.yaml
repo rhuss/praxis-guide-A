@@ -1,0 +1,310 @@
+diagram: agn-control-plane
+claims:
+  - id: control-plane-frame
+    kind: contains
+    elements: [cp, cp_t, operator, operator_t, k8s, k8s_t, health, health_t, agn_scope]
+    text: >-
+      The AGN control plane is the AGN Operator that watches Kubernetes
+      resources, collects provider metrics, merges peer SWIM and CRDT state,
+      scores candidates, and publishes a versioned routing overlay. It is a
+      technical preview.
+    sources:
+      - "grid:docs/architecture/overview.md:3-6"
+      - "grid:docs/architecture/overview.md:199-212"
+      - "grid:docs/architecture/signals.md:38-39"
+      - "grid:docs/technical-preview-scope.md:1-7"
+
+  - id: edge-cluster-frame
+    kind: contains
+    elements: [ca, ca_t, sync_a, sync_a_t, edge_gw, edge_gw_t]
+    text: >-
+      The edge cluster holds the overlay-sync container and the Praxis AI edge
+      gateway that consumes the AGN overlay.
+    sources:
+      - "grid:docs/architecture/overview.md:84-107"
+      - "grid:docs/architecture/overview.md:488-519"
+
+  - id: provider-cluster-frame
+    kind: contains
+    elements: [cb, cb_t, prov_gw, prov_gw_t, private, private_t]
+    text: >-
+      The provider cluster holds the Praxis AI provider gateway and the
+      private inference endpoint behind it.
+    sources:
+      - "grid:docs/architecture/overview.md:65-69"
+      - "grid:docs/architecture/overview.md:84-107"
+
+  - id: operator
+    kind: label
+    elements: [operator, operator_t]
+    text: >-
+      The AGN Operator lists local InferenceProvider resources and GridSite
+      state, collects provider metrics, reads remote CRDT records, scores and
+      orders candidates, applies a versioned overlay ConfigMap per gateway
+      reference, and reports rendered and distributed revisions.
+    sources:
+      - "grid:docs/architecture/routing.md:44-64"
+      - "grid:docs/architecture/overview.md:205"
+      - "grid:docs/architecture/overview.md:387-391"
+
+  - id: peer-operators
+    kind: label
+    elements: [peer, peer_t]
+    text: >-
+      SWIM members are other sites' AGN Operators; peer state arrives as SWIM
+      membership and CRDT provider and site records.
+    sources:
+      - "grid:docs/architecture/overview.md:289-309"
+      - "grid:docs/architecture/overview.md:324-328"
+
+  - id: kubernetes-inputs
+    kind: label
+    elements: [k8s, k8s_t]
+    text: >-
+      The operator watches the GridNetwork, GridSite, and InferenceProvider
+      resources and lists local providers and sites while it reconciles.
+    sources:
+      - "grid:docs/architecture/routing.md:46-50"
+      - "grid:docs/architecture/routing.md:95-106"
+      - "grid:docs/architecture/overview.md:214-224"
+
+  - id: health-inputs
+    kind: label
+    elements: [health, health_t]
+    text: >-
+      The operator collects provider health and metrics from each
+      InferenceProvider's metricsConfig during reconciliation.
+    sources:
+      - "grid:docs/architecture/routing.md:48-50"
+      - "grid:docs/architecture/routing.md:137-140"
+
+  - id: overlay
+    kind: label
+    elements: [overlay, overlay_t]
+    text: >-
+      For each gateway reference the operator writes a ConfigMap with a
+      versioned, content-addressed routing overlay and its revision and digest.
+    sources:
+      - "grid:docs/architecture/overview.md:352-368"
+      - "grid:docs/architecture/overview.md:283-287"
+
+  - id: agn-scope
+    kind: label
+    elements: [agn_scope]
+    text: >-
+      AGN publishes routing state only. It is not in the request path, does not
+      proxy traffic, and does not route arbitrary L3 or L4 traffic or provide a
+      cluster network.
+    sources:
+      - "grid:docs/architecture/overview.md:15-17"
+      - "grid:docs/architecture/routing.md:37"
+      - "grid:docs/technical-preview-scope.md:11-15"
+
+  - id: client
+    kind: label
+    elements: [client, client_t]
+    text: >-
+      An application client sends inference requests to the edge gateway.
+    sources:
+      - "grid:docs/architecture/overview.md:41-52"
+      - "grid:docs/architecture/routing.md:861-869"
+
+  - id: overlay-sync
+    kind: label
+    elements: [sync_a, sync_a_t]
+    text: >-
+      The overlay-sync container watches the overlay ConfigMap, validates its
+      size, schema, scope, revision, and digest, and atomically writes the
+      overlay file it serves to the gateway.
+    sources:
+      - "grid:docs/architecture/overview.md:488-500"
+      - "grid:docs/architecture/overview.md:511-519"
+
+  - id: edge-gateway
+    kind: label
+    elements: [edge_gw, edge_gw_t]
+    text: >-
+      The edge gateway validates the envelope and atomically loads an
+      in-memory routing snapshot; intelligent_route selects a provider from
+      that snapshot without calling Kubernetes, SWIM, or the operator. An
+      invalid update keeps the last-known-good snapshot serving.
+    sources:
+      - "grid:docs/architecture/overview.md:415-418"
+      - "grid:docs/architecture/routing.md:861-869"
+      - "grid:docs/architecture/routing.md:163-166"
+      - "ai:docs/filters/routing/intelligent_route.md:609-620"
+
+  - id: provider-gateway
+    kind: label
+    elements: [prov_gw, prov_gw_t]
+    text: >-
+      The provider gateway authenticates the calling peer over mTLS, validates
+      the exact provider-local candidate, model, and path, and forwards to the
+      authorized backend. It performs no discovery, scoring, affinity, or hot
+      reload.
+    sources:
+      - "grid:docs/architecture/routing.md:896-914"
+      - "grid:docs/architecture/overview.md:65-69"
+
+  - id: private-endpoint
+    kind: label
+    elements: [private, private_t]
+    text: >-
+      The private inference endpoint is reachable only through the provider
+      gateway.
+    sources:
+      - "grid:docs/architecture/overview.md:65-69"
+      - "grid:docs/architecture/overview.md:117-119"
+
+  - id: request-note
+    kind: label
+    elements: [request_note]
+    text: >-
+      No request reads Kubernetes, SWIM, CRDT, or the AGN Operator; each
+      request serves from the loaded snapshot.
+    sources:
+      - "grid:docs/architecture/overview.md:36-37"
+      - "grid:docs/architecture/routing.md:164-166"
+      - "ai:docs/filters/routing/intelligent_route.md:609-620"
+
+  - id: peer-signal-label
+    kind: label
+    elements: [peer_link]
+    text: Peer AGN Operators exchange SWIM membership and CRDT provider and site state.
+    sources:
+      - "grid:docs/architecture/overview.md:289-309"
+      - "grid:docs/architecture/signals.md:21-26"
+
+  - id: watch-label
+    kind: label
+    elements: [k8s_link]
+    text: The operator watches GridNetwork, GridSite, and InferenceProvider changes.
+    sources:
+      - "grid:docs/architecture/routing.md:95-106"
+
+  - id: scrape-label
+    kind: label
+    elements: [health_link]
+    text: The operator scrapes the configured provider metrics endpoints.
+    sources:
+      - "grid:docs/architecture/routing.md:48-50"
+      - "grid:docs/architecture/routing.md:137-140"
+
+  - id: publish-label
+    kind: label
+    elements: [publish_link]
+    text: The operator publishes the rendered overlay as a ConfigMap.
+    sources:
+      - "grid:docs/architecture/routing.md:44-64"
+      - "grid:docs/architecture/overview.md:483-500"
+
+  - id: delivery-label
+    kind: label
+    elements: [deliver_link]
+    text: >-
+      The operator distributes the overlay through a ConfigMap; delivery is
+      separate from rendering.
+    sources:
+      - "grid:docs/architecture/overview.md:483-500"
+      - "grid:docs/architecture/routing.md:155-171"
+
+  - id: overlay-file-label
+    kind: label
+    elements: [overlay_file]
+    text: >-
+      The gateway observes the overlay file change and hot-reloads the accepted
+      snapshot.
+    sources:
+      - "grid:docs/architecture/overview.md:498-500"
+      - "ai:docs/filters/routing/intelligent_route.md:609-620"
+
+  - id: mtls-label
+    kind: label
+    elements: [mtls_link]
+    text: The edge gateway reaches the provider gateway over gateway-to-gateway mTLS.
+    sources:
+      - "grid:docs/architecture/overview.md:43-52"
+      - "grid:docs/architecture/overview.md:96-98"
+
+  - id: peer-to-operator
+    kind: connects
+    elements: [a_peer_operator]
+    text: >-
+      Peer AGN Operators send SWIM membership and CRDT provider and site state
+      to the local operator.
+    sources:
+      - "grid:docs/architecture/overview.md:289-309"
+      - "grid:docs/architecture/overview.md:324-328"
+
+  - id: kubernetes-to-operator
+    kind: connects
+    elements: [a_k8s_operator]
+    text: The operator watches Kubernetes Grid resources.
+    sources:
+      - "grid:docs/architecture/routing.md:95-106"
+
+  - id: health-to-operator
+    kind: connects
+    elements: [a_health_operator]
+    text: The operator scrapes provider metrics during reconciliation.
+    sources:
+      - "grid:docs/architecture/routing.md:48-50"
+      - "grid:docs/architecture/routing.md:137-140"
+
+  - id: operator-to-overlay
+    kind: connects
+    elements: [a_operator_overlay]
+    text: The operator applies the rendered versioned overlay ConfigMap.
+    sources:
+      - "grid:docs/architecture/routing.md:44-64"
+      - "grid:docs/architecture/overview.md:483-500"
+
+  - id: overlay-to-overlay-sync
+    kind: connects
+    elements: [a_overlay_synca]
+    text: >-
+      Kubernetes distributes the overlay ConfigMap to the edge cluster, where
+      overlay-sync watches and validates it.
+    sources:
+      - "grid:docs/architecture/overview.md:488-500"
+      - "grid:docs/architecture/routing.md:155-171"
+
+  - id: overlay-sync-to-gateway
+    kind: connects
+    elements: [a_synca_edge]
+    text: >-
+      The validated overlay file is mounted for the edge gateway, which
+      hot-reloads the accepted snapshot.
+    sources:
+      - "grid:docs/architecture/overview.md:498-519"
+      - "ai:docs/filters/routing/intelligent_route.md:609-620"
+
+  - id: client-to-edge
+    kind: connects
+    elements: [a_client_edge]
+    text: Clients send inference requests to the edge gateway.
+    sources:
+      - "grid:docs/architecture/overview.md:41-52"
+      - "grid:docs/architecture/routing.md:861-869"
+
+  - id: edge-to-provider
+    kind: connects
+    elements: [a_edge_prov]
+    text: >-
+      The selected provider hop uses gateway-to-gateway mTLS between the edge
+      gateway and the provider gateway.
+    sources:
+      - "grid:docs/architecture/overview.md:43-52"
+      - "grid:docs/architecture/overview.md:423-434"
+
+  - id: provider-to-private
+    kind: connects
+    elements: [a_prov_private]
+    text: The provider gateway forwards to the authorized private inference endpoint.
+    sources:
+      - "grid:docs/architecture/overview.md:65-69"
+      - "grid:docs/architecture/overview.md:433-439"
+
+  - id: legend
+    kind: legend
+    elements: [lg_title, lg_blue, lg_blue_t, lg_orange, lg_orange_t, lg_red, lg_red_t, lg_gray, lg_gray_t]
