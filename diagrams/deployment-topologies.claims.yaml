@@ -145,7 +145,7 @@ claims:
     text: >
       The provider gateway runs in another site and authorizes the final hop to
       the private backend.
-    sources: ["grid:docs/architecture/overview.md:65-69", "grid:docs/architecture/overview.md:84-107"]
+    sources: ["grid:docs/architecture/overview.md:65-69", "grid:docs/architecture/overview.md:84-107", "grid:docs/architecture/routing.md:906-914"]
   - id: private-endpoint
     kind: label
     elements: [private_ep]
@@ -164,8 +164,11 @@ claims:
   - id: local-routing-note
     kind: label
     elements: [route_note_c]
-    text: Each gateway routes locally from the overlay it loaded, without calling a controller per request.
-    sources: ["grid:docs/architecture/overview.md:36-37", "ai:docs/filters/routing/intelligent_route.md:11-15", "ai:docs/filters/routing/intelligent_route.md:613-616"]
+    text: >
+      The edge gateway routes locally from its loaded overlay, while the
+      provider gateway validates its provider-local route and performs no
+      discovery, scoring, affinity, or hot reload.
+    sources: ["grid:docs/architecture/overview.md:36-37", "grid:docs/architecture/routing.md:888-891", "grid:docs/architecture/routing.md:906-914", "ai:docs/filters/routing/intelligent_route.md:613-616"]
   - id: agn-boundary-note
     kind: label
     elements: [agn_note_c]
@@ -212,12 +215,7 @@ claims:
     kind: connects
     elements: [a_overlay_edge]
     text: The edge gateway loads its scoped overlay and routes from it.
-    sources: ["grid:docs/architecture/overview.md:257-269", "grid:docs/architecture/overview.md:352-360", "ai:docs/filters/routing/intelligent_route.md:613-616"]
-  - id: overlay-to-provider
-    kind: connects
-    elements: [a_overlay_prov]
-    text: The provider gateway loads its own scoped overlay and routes from it.
-    sources: ["grid:docs/architecture/overview.md:257-269", "grid:docs/architecture/overview.md:352-360", "ai:docs/filters/routing/intelligent_route.md:613-616"]
+    sources: ["grid:docs/architecture/overview.md:257-269", "grid:docs/architecture/overview.md:352-360", "grid:docs/architecture/routing.md:888-891", "ai:docs/filters/routing/intelligent_route.md:613-616"]
   - id: client-to-edge
     kind: connects
     elements: [a_client_edge]

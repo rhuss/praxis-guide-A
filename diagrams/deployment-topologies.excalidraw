@@ -851,10 +851,6 @@
         {
           "id": "a_overlay_edge",
           "type": "arrow"
-        },
-        {
-          "id": "a_overlay_prov",
-          "type": "arrow"
         }
       ],
       "fillStyle": "solid",
@@ -941,10 +937,6 @@
         {
           "id": "prov_gw_t",
           "type": "text"
-        },
-        {
-          "id": "a_overlay_prov",
-          "type": "arrow"
         },
         {
           "id": "a_edge_prov",
@@ -1139,8 +1131,8 @@
       "type": "text",
       "x": 1470,
       "y": 695,
-      "width": 342.72,
-      "height": 15,
+      "width": 349.44000000000005,
+      "height": 30,
       "angle": 0,
       "autoResize": true,
       "backgroundColor": "transparent",
@@ -1158,14 +1150,14 @@
       "link": null,
       "locked": false,
       "opacity": 100,
-      "originalText": "each gateway routes locally from its loaded overlay",
+      "originalText": "edge gateway routes locally from its loaded overlay;\nprovider gateway validates its local route",
       "roughness": 0,
       "roundness": null,
       "seed": 7206,
       "strokeColor": "#495057",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "text": "each gateway routes locally from its loaded overlay",
+      "text": "edge gateway routes locally from its loaded overlay;\nprovider gateway validates its local route",
       "textAlign": "left",
       "updated": 1,
       "version": 1,
@@ -1613,9 +1605,9 @@
     {
       "id": "overlay_t",
       "type": "text",
-      "x": 1766.72,
+      "x": 1730.32,
       "y": 401.25,
-      "width": 196.56000000000003,
+      "width": 269.36,
       "height": 32.5,
       "angle": 0,
       "autoResize": true,
@@ -1636,14 +1628,14 @@
       "link": null,
       "locked": false,
       "opacity": 100,
-      "originalText": "Versioned routing overlay\n(one ConfigMap per gateway)",
+      "originalText": "Versioned routing overlay\n(one ConfigMap per gateway reference)",
       "roughness": 0,
       "roundness": null,
       "seed": 7290,
       "strokeColor": "#495057",
       "strokeStyle": "solid",
       "strokeWidth": 2,
-      "text": "Versioned routing overlay\n(one ConfigMap per gateway)",
+      "text": "Versioned routing overlay\n(one ConfigMap per gateway reference)",
       "textAlign": "center",
       "updated": 1,
       "version": 1,
@@ -2255,66 +2247,6 @@
       "versionNonce": 13681
     },
     {
-      "id": "a_overlay_prov",
-      "type": "arrow",
-      "x": 1930,
-      "y": 455,
-      "width": 0,
-      "height": 95,
-      "angle": 0,
-      "backgroundColor": "transparent",
-      "boundElements": [],
-      "elbowed": false,
-      "endArrowhead": "arrow",
-      "endBinding": {
-        "elementId": "prov_gw",
-        "fixedPoint": null,
-        "focus": 0,
-        "gap": 2
-      },
-      "fillStyle": "solid",
-      "frameId": null,
-      "groupIds": [],
-      "index": "aq",
-      "isDeleted": false,
-      "lastCommittedPoint": null,
-      "link": null,
-      "locked": false,
-      "opacity": 100,
-      "points": [
-        [
-          0,
-          0
-        ],
-        [
-          0,
-          47
-        ],
-        [
-          0,
-          95
-        ]
-      ],
-      "roughness": 0,
-      "roundness": {
-        "type": 2
-      },
-      "seed": 7374,
-      "startArrowhead": null,
-      "startBinding": {
-        "elementId": "overlay",
-        "fixedPoint": null,
-        "focus": 0,
-        "gap": 2
-      },
-      "strokeColor": "#495057",
-      "strokeStyle": "dashed",
-      "strokeWidth": 2,
-      "updated": 1,
-      "version": 1,
-      "versionNonce": 13694
-    },
-    {
       "id": "a_client_edge",
       "type": "arrow",
       "x": 1570,
@@ -2335,7 +2267,7 @@
       "fillStyle": "solid",
       "frameId": null,
       "groupIds": [],
-      "index": "ar",
+      "index": "aq",
       "isDeleted": false,
       "lastCommittedPoint": null,
       "link": null,
@@ -2359,7 +2291,7 @@
       "roundness": {
         "type": 2
       },
-      "seed": 7381,
+      "seed": 7374,
       "startArrowhead": null,
       "startBinding": {
         "elementId": "client_c",
@@ -2372,7 +2304,7 @@
       "strokeWidth": 2,
       "updated": 1,
       "version": 1,
-      "versionNonce": 13707
+      "versionNonce": 13694
     },
     {
       "id": "a_edge_prov",
@@ -2395,7 +2327,7 @@
       "fillStyle": "solid",
       "frameId": null,
       "groupIds": [],
-      "index": "as",
+      "index": "ar",
       "isDeleted": false,
       "lastCommittedPoint": null,
       "link": null,
@@ -2419,7 +2351,7 @@
       "roundness": {
         "type": 2
       },
-      "seed": 7388,
+      "seed": 7381,
       "startArrowhead": null,
       "startBinding": {
         "elementId": "edge_gw",
@@ -2432,7 +2364,7 @@
       "strokeWidth": 2,
       "updated": 1,
       "version": 1,
-      "versionNonce": 13720
+      "versionNonce": 13707
     },
     {
       "id": "a_prov_private",
@@ -2455,7 +2387,7 @@
       "fillStyle": "solid",
       "frameId": null,
       "groupIds": [],
-      "index": "at",
+      "index": "as",
       "isDeleted": false,
       "lastCommittedPoint": null,
       "link": null,
@@ -2479,7 +2411,7 @@
       "roundness": {
         "type": 2
       },
-      "seed": 7395,
+      "seed": 7388,
       "startArrowhead": null,
       "startBinding": {
         "elementId": "prov_gw",
@@ -2492,7 +2424,7 @@
       "strokeWidth": 2,
       "updated": 1,
       "version": 1,
-      "versionNonce": 13733
+      "versionNonce": 13720
     },
     {
       "id": "lg_title",
@@ -2512,7 +2444,7 @@
       "fontSize": 16,
       "frameId": null,
       "groupIds": [],
-      "index": "au",
+      "index": "at",
       "isDeleted": false,
       "lineHeight": 1.25,
       "link": null,
@@ -2521,7 +2453,7 @@
       "originalText": "Legend",
       "roughness": 0,
       "roundness": null,
-      "seed": 7402,
+      "seed": 7395,
       "strokeColor": "#495057",
       "strokeStyle": "solid",
       "strokeWidth": 2,
@@ -2529,7 +2461,7 @@
       "textAlign": "left",
       "updated": 1,
       "version": 1,
-      "versionNonce": 13746,
+      "versionNonce": 13733,
       "verticalAlign": "top"
     },
     {
@@ -2545,7 +2477,7 @@
       "fillStyle": "solid",
       "frameId": null,
       "groupIds": [],
-      "index": "av",
+      "index": "au",
       "isDeleted": false,
       "link": null,
       "locked": false,
@@ -2554,13 +2486,13 @@
       "roundness": {
         "type": 2
       },
-      "seed": 7409,
+      "seed": 7402,
       "strokeColor": "#1971c2",
       "strokeStyle": "solid",
       "strokeWidth": 2,
       "updated": 1,
       "version": 1,
-      "versionNonce": 13759
+      "versionNonce": 13746
     },
     {
       "id": "lg_blue_t",
@@ -2580,7 +2512,7 @@
       "fontSize": 14,
       "frameId": null,
       "groupIds": [],
-      "index": "aw",
+      "index": "av",
       "isDeleted": false,
       "lineHeight": 1.25,
       "link": null,
@@ -2589,7 +2521,7 @@
       "originalText": "Client",
       "roughness": 0,
       "roundness": null,
-      "seed": 7416,
+      "seed": 7409,
       "strokeColor": "#495057",
       "strokeStyle": "solid",
       "strokeWidth": 2,
@@ -2597,7 +2529,7 @@
       "textAlign": "left",
       "updated": 1,
       "version": 1,
-      "versionNonce": 13772,
+      "versionNonce": 13759,
       "verticalAlign": "top"
     },
     {
@@ -2613,7 +2545,7 @@
       "fillStyle": "solid",
       "frameId": null,
       "groupIds": [],
-      "index": "ax",
+      "index": "aw",
       "isDeleted": false,
       "link": null,
       "locked": false,
@@ -2622,13 +2554,13 @@
       "roundness": {
         "type": 2
       },
-      "seed": 7423,
+      "seed": 7416,
       "strokeColor": "#495057",
       "strokeStyle": "solid",
       "strokeWidth": 2,
       "updated": 1,
       "version": 1,
-      "versionNonce": 13785
+      "versionNonce": 13772
     },
     {
       "id": "lg_gray_t",
@@ -2648,7 +2580,7 @@
       "fontSize": 14,
       "frameId": null,
       "groupIds": [],
-      "index": "ay",
+      "index": "ax",
       "isDeleted": false,
       "lineHeight": 1.25,
       "link": null,
@@ -2657,7 +2589,7 @@
       "originalText": "Praxis proxies, gateways, and providers",
       "roughness": 0,
       "roundness": null,
-      "seed": 7430,
+      "seed": 7423,
       "strokeColor": "#495057",
       "strokeStyle": "solid",
       "strokeWidth": 2,
@@ -2665,7 +2597,7 @@
       "textAlign": "left",
       "updated": 1,
       "version": 1,
-      "versionNonce": 13798,
+      "versionNonce": 13785,
       "verticalAlign": "top"
     },
     {
@@ -2681,7 +2613,7 @@
       "fillStyle": "solid",
       "frameId": null,
       "groupIds": [],
-      "index": "az",
+      "index": "ay",
       "isDeleted": false,
       "link": null,
       "locked": false,
@@ -2690,13 +2622,13 @@
       "roundness": {
         "type": 2
       },
-      "seed": 7437,
+      "seed": 7430,
       "strokeColor": "#e8590c",
       "strokeStyle": "solid",
       "strokeWidth": 2,
       "updated": 1,
       "version": 1,
-      "versionNonce": 13811
+      "versionNonce": 13798
     },
     {
       "id": "lg_orange_t",
@@ -2716,7 +2648,7 @@
       "fontSize": 14,
       "frameId": null,
       "groupIds": [],
-      "index": "b00",
+      "index": "az",
       "isDeleted": false,
       "lineHeight": 1.25,
       "link": null,
@@ -2725,7 +2657,7 @@
       "originalText": "Policy filter",
       "roughness": 0,
       "roundness": null,
-      "seed": 7444,
+      "seed": 7437,
       "strokeColor": "#495057",
       "strokeStyle": "solid",
       "strokeWidth": 2,
@@ -2733,7 +2665,7 @@
       "textAlign": "left",
       "updated": 1,
       "version": 1,
-      "versionNonce": 13824,
+      "versionNonce": 13811,
       "verticalAlign": "top"
     },
     {
@@ -2749,7 +2681,7 @@
       "fillStyle": "solid",
       "frameId": null,
       "groupIds": [],
-      "index": "b01",
+      "index": "b00",
       "isDeleted": false,
       "link": null,
       "locked": false,
@@ -2758,13 +2690,13 @@
       "roundness": {
         "type": 2
       },
-      "seed": 7451,
+      "seed": 7444,
       "strokeColor": "#c92a2a",
       "strokeStyle": "solid",
       "strokeWidth": 2,
       "updated": 1,
       "version": 1,
-      "versionNonce": 13837
+      "versionNonce": 13824
     },
     {
       "id": "lg_red_t",
@@ -2784,7 +2716,7 @@
       "fontSize": 14,
       "frameId": null,
       "groupIds": [],
-      "index": "b02",
+      "index": "b01",
       "isDeleted": false,
       "lineHeight": 1.25,
       "link": null,
@@ -2793,7 +2725,7 @@
       "originalText": "AGN control plane",
       "roughness": 0,
       "roundness": null,
-      "seed": 7458,
+      "seed": 7451,
       "strokeColor": "#495057",
       "strokeStyle": "solid",
       "strokeWidth": 2,
@@ -2801,7 +2733,7 @@
       "textAlign": "left",
       "updated": 1,
       "version": 1,
-      "versionNonce": 13850,
+      "versionNonce": 13837,
       "verticalAlign": "top"
     }
   ],
