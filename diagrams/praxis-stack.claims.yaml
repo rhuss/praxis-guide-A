@@ -1,0 +1,200 @@
+diagram: praxis-stack
+claims:
+  - id: agn-frame
+    kind: contains
+    elements: [agn_frame, agn_label, agn_op, agn_op_t]
+    text: >-
+      AGN is an optional control plane above the data plane. It prepares routing
+      state for Praxis AI gateways, does not proxy requests, and is a technical
+      preview.
+    sources:
+      - "grid:docs/architecture/overview.md:3-17"
+      - "grid:docs/architecture/overview.md:201-207"
+      - "grid:docs/technical-preview-scope.md:60"
+      - "grid:README.md:8"
+
+  - id: gateway-frame
+    kind: contains
+    elements: [gf, gf_t, listener, listener_t, classification, classification_t, policy, policy_t, routing, routing_t]
+    text: >-
+      Praxis supplies the proxy runtime, listeners, and filter framework; Praxis
+      AI packages the AI-specific filters and server on top of it.
+    sources:
+      - "ai:README.md:96-99"
+      - "praxis:README.md:11"
+
+  - id: clients
+    kind: label
+    elements: [clients, clients_t]
+    text: >-
+      Application clients send provider-native OpenAI, Anthropic, or Chat
+      Completions traffic without changing their API shape.
+    sources:
+      - "ai:README.md:9-13"
+      - "ai:README.md:89-90"
+
+  - id: agents
+    kind: label
+    elements: [agents, agents_t]
+    text: >-
+      Agents reach the gateway through Responses tool loops, MCP calls, and A2A
+      task traffic.
+    sources:
+      - "ai:README.md:70-74"
+
+  - id: listener
+    kind: label
+    elements: [listener, listener_t]
+    text: >-
+      At startup, a listener's named filter chains are concatenated in order
+      into one pipeline.
+    sources:
+      - "praxis-ai-core:docs/architecture/overview.md:94-97"
+
+  - id: classification
+    kind: label
+    elements: [classification, classification_t]
+    text: >-
+      AI classification identifies the operation from the request head; body
+      filters then extract model, stream, and store facts.
+    sources:
+      - "ai:docs/architecture/ai-inference.md:8-11"
+      - "ai:docs/architecture/ai-inference.md:36-42"
+      - "ai:docs/architecture/ai-inference.md:55-58"
+
+  - id: policy
+    kind: label
+    elements: [policy, policy_t]
+    text: >-
+      The policy filter embeds the Praxis Policy Engine, which authenticates,
+      authorizes, delegates identity, and controls data for HTTP, MCP, prompt,
+      resource, and inference requests.
+    sources:
+      - "praxis-ai-core:docs/filters/http/security/policy.md:6"
+      - "policy:README.md:12-14"
+
+  - id: routing
+    kind: label
+    elements: [routing, routing_t]
+    text: >-
+      Routing selects an upstream from the classified facts, by API format,
+      model, or MCP tool name.
+    sources:
+      - "ai:docs/architecture/ai-inference.md:26-29"
+      - "ai:README.md:41-43"
+
+  - id: providers
+    kind: label
+    elements: [providers, providers_t]
+    text: >-
+      Inference traffic reaches native provider APIs and managed Azure OpenAI,
+      AWS Bedrock, and Google Vertex AI backends.
+    sources:
+      - "ai:README.md:47-59"
+
+  - id: tools
+    kind: label
+    elements: [tools, tools_t]
+    text: The gateway routes stateless MCP calls and A2A task follow-ups to tools and agent endpoints.
+    sources:
+      - "ai:README.md:70-74"
+
+  - id: storage
+    kind: label
+    elements: [storage, storage_t]
+    text: >-
+      The gateway persists and rehydrates Responses history in PostgreSQL or
+      SQLite so retrieval survives proxy restarts.
+    sources:
+      - "ai:README.md:66-69"
+      - "ai:docs/architecture/response-store.md:3-4"
+
+  - id: route-note
+    kind: label
+    elements: [route_note]
+    text: >-
+      The dashed arrow carries control-plane routing state, a routing overlay,
+      not inference requests.
+    sources:
+      - "grid:README.md:44-46"
+      - "grid:docs/architecture/overview.md:3-6"
+
+  - id: clients-to-listener
+    kind: connects
+    elements: [a_clients_listener]
+    text: Clients reach the gateway through its listener.
+    sources:
+      - "ai:README.md:89-90"
+      - "praxis-ai-core:docs/architecture/overview.md:79-92"
+
+  - id: agents-to-listener
+    kind: connects
+    elements: [a_agents_listener]
+    text: Agent traffic reaches the same gateway listener.
+    sources:
+      - "ai:README.md:70-74"
+      - "ai:README.md:89-90"
+
+  - id: listener-to-classification
+    kind: connects
+    elements: [a_listener_classification]
+    text: The listener pipeline identifies the operation before operation-dependent policy.
+    sources:
+      - "ai:docs/filters/README.md:12"
+      - "ai:docs/architecture/ai-inference.md:8-11"
+
+  - id: classification-to-policy
+    kind: connects
+    elements: [a_classification_policy]
+    text: >-
+      Policy runs after the protocol classifier, which publishes the metadata
+      its body hooks consume.
+    sources:
+      - "praxis-ai-core:docs/filters/http/security/policy.md:114"
+      - "praxis-ai-core:docs/security/policy-enforcement.md:18"
+
+  - id: policy-to-routing
+    kind: connects
+    elements: [a_policy_routing]
+    text: Policy authorizes the request before the gateway forwards it to an upstream.
+    sources:
+      - "praxis-ai-core:docs/security/policy-enforcement.md:5-6"
+      - "praxis-ai-core:docs/security/policy-enforcement.md:164-167"
+
+  - id: routing-to-providers
+    kind: connects
+    elements: [a_routing_providers]
+    text: Routing sends inference traffic to native and managed model providers.
+    sources:
+      - "ai:README.md:41-43"
+      - "ai:README.md:47-59"
+
+  - id: routing-to-tools
+    kind: connects
+    elements: [a_routing_tools]
+    text: The gateway routes stateless MCP calls and A2A task follow-ups to tool and agent endpoints.
+    sources:
+      - "ai:README.md:70-74"
+
+  - id: routing-to-storage
+    kind: connects
+    elements: [a_routing_storage]
+    text: The gateway reads and writes Responses state in PostgreSQL or SQLite.
+    sources:
+      - "ai:README.md:66-69"
+      - "ai:docs/architecture/response-store.md:3-4"
+
+  - id: agn-to-routing
+    kind: connects
+    elements: [a_agn_routing]
+    text: >-
+      AGN publishes a routing overlay in a ConfigMap that the gateway loads; the
+      operator stays outside the request path.
+    sources:
+      - "grid:README.md:15-21"
+      - "grid:README.md:44-46"
+      - "grid:docs/architecture/overview.md:3-6"
+
+  - id: legend
+    kind: legend
+    elements: [lg_title, lg_blue, lg_blue_t, lg_gray, lg_gray_t, lg_orange, lg_orange_t, lg_red, lg_red_t]
