@@ -2,8 +2,10 @@
 
 // Sources:
 // praxis:README.md:11,33
+// praxis:Containerfile:39-41
 // praxis:Containerfile:75-90
 // praxis:docs/release.md:107-122
+// praxis:docs/release.md:147-150
 // praxis:docs/quickstart.md:60-86
 // praxis:examples/configs/operations/container-default.yaml:13-40
 // praxis:Cargo.toml:77
@@ -42,7 +44,8 @@ The reader supplies the configuration file at `/etc/praxis/config.yaml`.
 The image ships a default configuration at that path, so a container started without a mount answers every request itself.
 
 The artifact is the Praxis {praxis-version} image, which embeds Praxis Policy Engine {praxis-ppe-version}.
-The released image has no separate build profile.
+The Praxis {praxis-version} image is built from one feature set, without a standard or experimental split.
+Praxis also publishes a FIPS image built from a separate container file.
 
 Read next: xref:overview/first-run.adoc[First run] for the proxy path, then xref:admin/deploy-proxy.adoc[Deploy the standalone proxy].
 
