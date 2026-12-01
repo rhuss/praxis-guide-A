@@ -1,4 +1,146 @@
 = State and agent traffic
-:guide-no-sources:
 
-// STUB
+// Sources:
+// ai:docs/architecture/response-store.md:3-4
+// ai:docs/architecture/response-store.md:32-36
+// ai:docs/architecture/response-store.md:50-59
+// ai:docs/architecture/response-store.md:66-68
+// ai:docs/architecture/response-store.md:119-129
+// ai:docs/architecture/response-store.md:211-212
+// ai:docs/architecture/response-store.md:216-229
+// ai:docs/architecture/response-store.md:231-247
+// ai:docs/architecture/response-store.md:249-253
+// ai:docs/architecture/response-store.md:334-342
+// ai:docs/architecture/response-store.md:352-361
+// ai:docs/filters/agents/openai_conversations.md:6-10
+// ai:docs/filters/agents/openai_conversations.md:14
+// ai:docs/filters/agents/openai_responses_rehydrate.md:6
+// ai:docs/filters/agents/openai_agentic_loop.md:10-14
+// ai:docs/filters/agents/openai_agentic_loop.md:20
+// ai:docs/filters/agents/mcp.md:6-8
+// ai:docs/filters/agents/mcp.md:20
+// ai:docs/filters/agents/a2a.md:6-10
+// ai:docs/architecture/agentic-protocols.md:9-31
+// ai:docs/architecture/agentic-protocols.md:184-194
+// ai:docs/architecture/agentic-protocols.md:205-214
+// ai:docs/architecture/agentic-protocols.md:276-295
+// ai:docs/guides/managed-responses.md:3-7
+// ai:docs/guides/managed-responses.md:39-42
+// ai:docs/guides/managed-responses.md:170-193
+// ai:docs/features.md:80-93
+// ai:docs/features.md:106
+// ai:docs/features.md:115-118
+
+An OpenAI Responses exchange can carry its state inside the gateway or leave it to the provider.
+The same gateway also handles agent traffic whose bookkeeping spans more than one upstream call.
+This page describes both kinds of state and which of them outlives the request that created it.
+
+== Who owns the state
+
+Deciding who owns Responses state comes first.
+Native forwarding needs no managed Responses feature and leaves state and hosted tools to the upstream.
+For the gateway to validate requests, keep history, persist state, and run tools, a pipeline must compose the experimental managed Responses filters; adding `openai_responses_proxy` on its own is not enough.
+A request becomes gateway-persisted only when it is a POST in the Responses format with the store enabled.
+Without the store, the gateway does not persist the exchange, and the provider owns history on a direct OpenAI passthrough route.
+
+== Gateway-managed response state
+
+The response store gives OpenAI Responses API responses durable persistence, so retrieval, deletion, and input-item pagination survive proxy restarts.
+The store filter reads classifier metadata to decide whether a request is persistable, serves `GET /v1/responses/\{id\}` retrieval and `GET /v1/responses/\{id\}/input_items` pagination directly from the store, and handles `DELETE /v1/responses/\{id\}` locally.
+It persists the record before the client sees the completed response, so a following delete cannot arrive before the upsert completes.
+Conversation item rows are authoritative for Responses continuation, and history is read in `(position, item_id)` order from one owner-scoped snapshot.
+`previous_response_id` is resolved by fetching the stored response, confirming that its status is `completed`, and populating the request state with the stored turns and the current input.
+The Conversations endpoints are handled locally: matched requests are served from the owner-scoped store and never forwarded upstream.
+Every read, write, and delete is scoped by the complete trusted owner identity: `tenant_id`, `owner_issuer`, and `owner_subject`.
+
+== Storage backends
+
+Responses and Conversations share one pool when their effective backend configuration matches.
+PostgreSQL is connection-pooled through `sqlx::PgPool`, and the host in its `database_url` is subject to the store's address checks, which reject DNS hostnames, localhost, loopback, private, link-local, and unspecified addresses by default.
+SQLite is file-backed or in-memory, and an in-memory database uses a single-connection pool to avoid cross-connection isolation.
+A file-backed SQLite database must use local storage that supports write-ahead log (WAL) shared memory, not a network filesystem.
+The backend is selected at build time: `store-postgres` adds PostgreSQL, `store-sqlite` adds SQLite, and `store-all` adds both.
+Store filters accept an optional `ttl` that turns on automatic purging, while deployment, retention, and recovery belong to xref:../admin/persistence.adoc[Persistence, retention, and recovery].
+
+== Build profile
+
+Responses, Conversations, and their stores are experimental and absent from the default `praxis-ai-proxy` build.
+The standard container image builds `full` without them, while the {ai-experimental-image} image builds `full,openai-all,store-all`.
+Managed state needs the {ai-experimental-image} image or a source build that selects `openai-all` with a store backend such as `store-sqlite` or `store-postgres`.
+The experimental tier also includes the Responses agentic loop, which needs the `openai-agentic-loop` feature and is excluded from the default and `full` builds.
+By contrast, the MCP and A2A protocol filters are always compiled, with no feature flag.
+
+[WARNING]
+====
+The upstream managed Responses guide calls its pipeline a single-owner loopback lab with no ingress authentication and warns against exposing it as a multi-tenant service without authenticated owner scoping.
+This page describes that lab-only configuration and makes no claim beyond it.
+====
+
+== Agent traffic
+
+Agent traffic adds state on top of the request path: a model can call tools across several inference rounds, the gateway can dispatch Model Context Protocol (MCP) requests, and an Agent-to-Agent (A2A) task can span several requests.
+
+=== Responses tool loops
+
+`openai_agentic_loop` is the experimental loop controller for a managed Responses pipeline.
+It manages iteration bookkeeping, extracts tool calls from non-streaming response bodies, and evaluates loop control at end of stream, writing filter results for `iterative_request_router` transitions.
+It also extracts `tool_search_call` items into the request state so `openai_mcp_connector` can load deferred connectors on the next iteration.
+The loop runs across inference rounds inside one client request, bounded by `max_infer_iters`; when the counter reaches the limit, the loop returns HTTP 508 Loop Detected.
+A tool loop that continues beyond one request relies on the store: `previous_response_id` reads the stored response and its history.
+A pending MCP approval is resumed in a later request with `previous_response_id`, the same tools declaration, and an `mcp_approval_response` input item.
+
+=== MCP dispatch
+
+The `mcp` filter parses the JSON-RPC envelope from an MCP request body and promotes the method, tool, resource, or prompt name, the JSON-RPC kind, the protocol version, and session presence.
+With a `servers` catalog, the filter acts as a broker that aggregates the tool catalogs of several backend MCP servers and handles `initialize`, `tools/list`, `tools/call`, `ping`, and `notifications/initialized`.
+In the current profile, `tools/call` returns JSON-RPC error `-32601` unless `backend_sessions` is configured.
+With `backend_sessions`, the broker runs the backend handshake once per gateway session and server pair, then forwards each call with the backend session ID.
+The backend session map lives in memory in one filter instance, is capped by `max_sessions`, and expires idle entries after `idle_timeout_ms`.
+A configuration reload or restart draws a new key, so every outstanding gateway session ID gets HTTP 404 and clients reinitialize.
+
+=== A2A task follow-ups
+
+The `a2a` filter extracts A2A metadata from JSON-RPC request bodies: method, family, task ID, streaming detection, and version.
+When `task_routing.enabled` is true, the filter captures task and context ownership from backend responses and routes follow-up requests to the backend that owns them.
+Task-owner routing sends `GetTask`, `CancelTask`, `SubscribeToTask`, and the push-notification configuration methods back to the task's backend.
+Context-owner routing sends `ListTasks`, `SendMessage`, and `SendStreamingMessage` requests that carry a known `contextId` to the backend that owns the context.
+Task-ID routes take precedence over context-ID routes.
+Task routes live in an in-process `LocalTaskRouteStore`, a `RwLock<HashMap>` with TTL expiry: non-terminal tasks default to 3600 seconds and terminal tasks to 300 seconds.
+
+== Which state outlives a request
+
+The protocols differ in which state survives the request that created it.
+
+[cols="2,2,1",options="header"]
+|===
+| State | Held by | Survives a proxy restart?
+
+| Response record and event replay log
+| response store, PostgreSQL or SQLite
+| Yes
+
+| Conversation item rows
+| conversation store, PostgreSQL or SQLite
+| Yes
+
+| MCP backend session mapping
+| `mcp` broker, in memory
+| No
+
+| A2A task route
+| `a2a` filter, in memory
+| No
+
+| Agentic loop bookkeeping
+| `openai_agentic_loop`, in the request
+| No
+|===
+
+Only the store-backed records and conversation items survive a restart.
+The broker's session map and the A2A task routes are process-local, and the loop's bookkeeping ends with its request.
+
+== Read next
+
+xref:../architecture/life-of-a-request.adoc[Life of a request] places the response store in the response body phase.
+xref:../architecture/policy-evaluation.adoc[Policy evaluation] covers the filter that authorizes model, tool, and resource access before dispatch.
+xref:../admin/persistence.adoc[Persistence, retention, and recovery] covers deployment, retention, backups, and recovery for the store.
