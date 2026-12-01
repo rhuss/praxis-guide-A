@@ -1,4 +1,66 @@
 = Application developer guide
-:guide-no-sources:
 
-// STUB
+// Sources:
+// ai:README.md:9-12
+// ai:README.md:41-43
+// ai:README.md:70-72
+// ai:README.md:89-90
+// ai:docs/getting-started/choose-client-and-provider.md:3-7
+// ai:docs/getting-started/choose-client-and-provider.md:11-15
+// ai:docs/getting-started/choose-client-and-provider.md:17-29
+// ai:docs/features.md:29-41
+// ai:docs/features.md:51-69
+// ai:docs/features.md:80-89
+// ai:docs/developing/release.md:132-142
+
+Your application calls a running Praxis AI gateway with the client library it already uses.
+The gateway selects the backend, applies policy, and answers in the protocol your client speaks.
+This section takes you from the API shape that fits your client to a request path that works and that you can debug.
+
+Praxis AI is an AI gateway built on Praxis that selects model backends and applies policy.
+The xref:../index.adoc[Start here] page defines it and the other components.
+
+This section assumes a running gateway with a route your client can reach.
+If you do not have one, the xref:../admin/index.adoc[Platform administration guide] deploys the proxy and the gateway.
+
+== The API shapes the gateway accepts
+
+Clients keep their provider-native protocols while the gateway classifies, transforms, and routes the traffic.
+Five API shapes reach the gateway:
+
+* OpenAI Responses
+* OpenAI Chat Completions
+* Anthropic Messages
+* Model Context Protocol (MCP)
+* Agent-to-Agent (A2A)
+
+Each shape reaches a backend either natively, where the backend's own API defines the behavior, or through a documented translation, where only the mapped subset works.
+xref:developer/choose-api-path.adoc[Choose your API path] covers the choice of shape and backend and the limits of each translation.
+
+[NOTE]
+====
+A listed adapter does not mean every provider operation or model is supported.
+====
+
+== The standard image and the experimental image
+
+The first AI request and basic routing work on the standard Praxis AI {ai-version} image.
+That image is built from the `full` feature set, which currently contains `standard`.
+
+Managed Responses, response stores, Conversations, the agentic loop, and MCP tool execution are experimental and off by default.
+The experimental {ai-experimental-image} image is built with `full,openai-all,store-all`, which adds the experimental OpenAI groups and the SQLite and PostgreSQL store backends, but no other experimental filters.
+
+Pages that use them, such as xref:developer/tools-and-agents.adoc[Tools and agent traffic] and xref:developer/conversation-state.adoc[Conversation state], name the experimental image or a source build with the matching features in their prerequisites.
+
+== The pages in order
+
+* xref:developer/choose-api-path.adoc[Choose your API path] matches your client protocol and backend to a native or translated mode.
+* xref:developer/first-request.adoc[Send your first AI request] sends an OpenAI Responses request through the gateway and reads the status, body, and log.
+* xref:developer/authenticate.adoc[Authenticate clients and callers] separates caller authentication from the credentials the gateway uses upstream.
+* xref:developer/streaming-errors.adoc[Streaming, errors, and cancellation] covers stream events, error responses, and cancellation.
+* xref:developer/tools-and-agents.adoc[Tools and agent traffic] shows what the client sends and what the gateway executes for tool calls, MCP, and A2A.
+* xref:developer/conversation-state.adoc[Conversation state] continues a conversation when the gateway holds the history.
+* xref:developer/coding-harnesses.adoc[Coding harnesses] runs a coding client through the gateway.
+* xref:developer/troubleshoot.adoc[Troubleshoot your request path] traces a failing request from the status code to the matching log or metric.
+
+For the request path itself, see xref:../architecture/life-of-a-request.adoc[Life of a request].
