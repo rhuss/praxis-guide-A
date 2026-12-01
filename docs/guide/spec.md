@@ -96,7 +96,7 @@ Page paths are relative to the Antora page directory, without extension. Each ou
 
 ### Application developer guide
 
-**`developer/index`**. Section overview: what the developer achieves, the API shapes the gateway exposes, the assumption that a deployment exists and is reachable, and a link to the admin track. States the per-page journey and the standard versus experimental image split.
+**`developer/index`**. Section overview: what the developer achieves, the API shapes the gateway exposes, the assumption that a deployment exists and is reachable, the reason the gateway sits between client and providers (the client keeps its API shape while the gateway owns backend selection and policy), and a link to the admin track. States the per-page journey and the standard versus experimental image split.
 
 **`developer/choose-api-path`**. How to choose among OpenAI Responses, Chat Completions, Anthropic Messages, MCP, and A2A. Explains native forwarding versus translated requests, which differences are contractual, which paths the standard image supports, and how to read the conformance material for the chosen path.
 

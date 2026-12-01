@@ -1,7 +1,8 @@
 = Application developer guide
 
 // Sources:
-// ai:README.md:9-12
+// ai:README.md:9-13
+// praxis:README.md:11
 // ai:README.md:41-43
 // ai:README.md:70-72
 // ai:README.md:89-90
@@ -15,9 +16,10 @@
 
 Your application calls a running Praxis AI gateway with the client library it already uses.
 The gateway selects the backend, applies policy, and answers in the protocol your client speaks.
+Because the client keeps its API shape, backend selection, credential handling, and policy live in the gateway rather than in every client.
 This section takes you from the API shape that fits your client to a request path that works and that you can debug.
 
-Praxis AI is an AI gateway built on Praxis that selects model backends and applies policy.
+Praxis AI is an AI gateway built on Praxis, the Rust proxy framework, that selects model backends and applies policy.
 The xref:../index.adoc[Start here] page defines it and the other components.
 
 This section assumes a running gateway with a route your client can reach.
@@ -26,7 +28,7 @@ If you do not have one, the xref:../admin/index.adoc[Platform administration gui
 == The API shapes the gateway accepts
 
 Clients keep their provider-native protocols while the gateway classifies, transforms, and routes the traffic.
-Five API shapes reach the gateway:
+The gateway accepts these API shapes:
 
 * OpenAI Responses
 * OpenAI Chat Completions
@@ -34,7 +36,8 @@ Five API shapes reach the gateway:
 * Model Context Protocol (MCP)
 * Agent-to-Agent (A2A)
 
-Each shape reaches a backend either natively, where the backend's own API defines the behavior, or through a documented translation, where only the mapped subset works.
+Each model API shape reaches a backend either natively, where the backend's own API defines the behavior, or through a documented translation, where only the mapped subset works.
+MCP and A2A are brokered or routed by their own filters rather than translated.
 xref:developer/choose-api-path.adoc[Choose your API path] covers the choice of shape and backend and the limits of each translation.
 
 [NOTE]
@@ -58,7 +61,7 @@ Pages that use them, such as xref:developer/tools-and-agents.adoc[Tools and agen
 * xref:developer/first-request.adoc[Send your first AI request] sends an OpenAI Responses request through the gateway and reads the status, body, and log.
 * xref:developer/authenticate.adoc[Authenticate clients and callers] separates caller authentication from the credentials the gateway uses upstream.
 * xref:developer/streaming-errors.adoc[Streaming, errors, and cancellation] covers stream events, error responses, and cancellation.
-* xref:developer/tools-and-agents.adoc[Tools and agent traffic] shows what the client sends and what the gateway executes for tool calls, MCP, and A2A.
+* xref:developer/tools-and-agents.adoc[Tools and agent traffic] shows what the client sends and what the gateway executes or forwards for tool calls, MCP, and A2A.
 * xref:developer/conversation-state.adoc[Conversation state] continues a conversation when the gateway holds the history.
 * xref:developer/coding-harnesses.adoc[Coding harnesses] runs a coding client through the gateway.
 * xref:developer/troubleshoot.adoc[Troubleshoot your request path] traces a failing request from the status code to the matching log or metric.
