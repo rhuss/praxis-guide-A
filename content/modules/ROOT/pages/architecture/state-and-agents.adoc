@@ -5,6 +5,7 @@
 // ai:docs/architecture/response-store.md:32-36
 // ai:docs/architecture/response-store.md:50-59
 // ai:docs/architecture/response-store.md:66-68
+// ai:docs/architecture/response-store.md:88-91
 // ai:docs/architecture/response-store.md:119-129
 // ai:docs/architecture/response-store.md:211-212
 // ai:docs/architecture/response-store.md:216-229
@@ -45,7 +46,8 @@ Without the store, the gateway does not persist the exchange, and the provider o
 
 == Gateway-managed response state
 
-The response store gives OpenAI Responses API responses durable persistence, so retrieval, deletion, and input-item pagination survive proxy restarts.
+The response store gives OpenAI Responses API responses durable persistence in PostgreSQL or a file-backed SQLite database, so retrieval, deletion, and input-item pagination survive proxy restarts.
+An in-memory SQLite database does not survive a restart.
 The store filter reads classifier metadata to decide whether a request is persistable, serves `GET /v1/responses/\{id\}` retrieval and `GET /v1/responses/\{id\}/input_items` pagination directly from the store, and handles `DELETE /v1/responses/\{id\}` locally.
 It persists the record before the client sees the completed response, so a following delete cannot arrive before the upsert completes.
 Conversation item rows are authoritative for Responses continuation, and history is read in `(position, item_id)` order from one owner-scoped snapshot.
@@ -117,11 +119,11 @@ The protocols differ in which state survives the request that created it.
 
 | Response record and event replay log
 | response store, PostgreSQL or SQLite
-| Yes
+| Yes, with a durable backend
 
 | Conversation item rows
 | conversation store, PostgreSQL or SQLite
-| Yes
+| Yes, with a durable backend
 
 | MCP backend session mapping
 | `mcp` broker, in memory
@@ -136,7 +138,7 @@ The protocols differ in which state survives the request that created it.
 | No
 |===
 
-Only the store-backed records and conversation items survive a restart.
+Only the store-backed records and conversation items survive a restart, and only with a durable backend; an in-memory SQLite database loses them.
 The broker's session map and the A2A task routes are process-local, and the loop's bookkeeping ends with its request.
 
 == Read next
