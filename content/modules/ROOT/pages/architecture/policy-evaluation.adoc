@@ -33,6 +33,7 @@
 // praxis-ai-core:docs/security/policy-enforcement.md:150-168
 // ai:Cargo.toml:122-126
 // ai:Cargo.toml:132
+// ai:filters/Cargo.toml:16-30
 // praxis:Cargo.toml:77
 // policy:Cargo.toml:67-68
 // policy:docs/content/overview.md:25-30
@@ -59,7 +60,7 @@ Praxis AI forwards that feature from its own manifest, where it is on by default
 A build without it leaves the filter out entirely.
 
 Being compiled in does not make the filter run.
-The standard Praxis build includes PPE and its builtin plugins, and the filter becomes active only when a listener's filter chain names `policy` and the entry points at a policy document through `config_path`.
+The standard Praxis build includes the policy engine and its builtin plugins, and the filter becomes active only when a listener's filter chain names `policy` and the entry points at a policy document through `config_path`.
 The proxy and the engine keep separate configuration documents.
 `praxis.yaml` declares listeners, upstreams, and filter chains, and its `policy` entry sets `config_path`.
 `policy.yaml` declares the plugins, identity sources, routes, and rules that the filter loads.
@@ -69,13 +70,13 @@ Misconfigured policy is rejected at server startup rather than at the first requ
 
 == The order of work
 
-PPE resolves the caller's identity, evaluates the policy attached to the operation, and applies the resulting effects before anything reaches the backend.
+The policy engine resolves the caller's identity, evaluates the policy attached to the operation, and applies the resulting effects before anything reaches the backend.
 The engine's route phases make the enforcement order explicit.
 A route runs `args`, then `authorization.pre_invocation`, then `result`, then `authorization.post_invocation`, and the first `deny` in any phase halts that phase and every later one.
 
 === Identity
 
-Identity resolution comes first.
+Identity resolution is the first policy stage.
 Each `identity.resolve` plugin reads one credential from a header, a cookie, or a query parameter and lands a typed identity in a slot.
 Resolvers are additive, so one request can carry a user token and a workload SVID and have both validated.
 The slots are `subject` for the human user, `client` for the calling application, and `caller_workload` for the calling service.
@@ -88,6 +89,7 @@ The JWT plugin maps verified OIDC claims into identity attributes through `claim
 A policy that configures `rate_limits:` brackets identity resolution.
 `ratelimit.pre_identity` runs once per request before the first identity resolution, on the HTTP coordinates and the request as first received.
 `ratelimit.post_identity` runs once after the last resolution, on the final route and the resolved identity, before authorization and forwarding.
+The limiter must be compiled into the build; otherwise a policy that configures it fails to load.
 
 === Authorization
 
@@ -96,9 +98,9 @@ A `pre_invocation` entry is a rule in one of two forms.
 `require(predicate)` denies unless the predicate holds.
 `predicate: effect` runs the effect when the predicate holds, and a denial can carry a reason and a code that reach the caller and the audit log.
 
-APL predicates handle attribute checks such as roles, permissions, scopes, and comparisons.
+Authorization Policy Layer (APL) predicates handle attribute checks such as roles, permissions, scopes, and comparisons.
 Relationship questions, for example whether a user is on the team that owns a repository, go to a Policy Decision Point.
-APL makes the coarse gate and the decision point makes the fine-grained call: the cheap predicate runs first, and PPE evaluates the embedded Cedar, CEL, or OPA/Rego policy only if it passes.
+APL makes the coarse gate and the decision point makes the fine-grained call: the cheap predicate runs first, and the policy engine evaluates the embedded Cedar, CEL, or OPA/Rego policy only if it passes.
 
 === Delegation
 
@@ -145,7 +147,7 @@ The reference `audit-logger` sink writes to `stderr` or to `tracing`, and the re
 
 == Fail-closed defaults
 
-A policy misconfiguration or an unresolved model denies the request instead of admitting it.
+A misconfigured chain or an unresolved model rejects the request instead of admitting it.
 Policies with `llm:` routes authorize the top-level request `model` through `cmf.llm_input`, and missing, unlisted, and ambiguous models fail closed.
 `llm.require_model` and `llm.require_route` both default to true, so a request without a usable model or with a model no `llm:` route selects is denied.
 
@@ -170,8 +172,8 @@ Body-processing policy filters belong on the main pipeline path, because branch 
 
 == Versions and the policy release line
 
-The Praxis AI image runs PPE at version {ai-ppe-version}.
-The standalone Praxis image embeds PPE at version {praxis-ppe-version}, so one policy document does not describe both artifacts.
+The standard Praxis AI image runs the policy engine at version {ai-ppe-version}.
+The standalone Praxis image embeds the policy engine at version {praxis-ppe-version}, so one policy document does not describe both artifacts.
 The policy pages in this guide target the AI gateway's engine.
 The Praxis Policy Engine release line these pages cite is {policy-version}.
 
