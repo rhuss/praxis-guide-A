@@ -2,7 +2,7 @@ diagram: life-of-a-request
 claims:
   - id: gateway-frame
     kind: contains
-    elements: [gf, gf_t, listener, listener_t, classification, classification_t, bodyfacts, bodyfacts_t, policy, policy_t, routing, routing_t, upstream, upstream_t, resp_filters, resp_filters_t, resp_body, resp_body_t]
+    elements: [gf, gf_t, listener, listener_t, classification, classification_t, bodyfacts, bodyfacts_t, policy, policy_t, routing, routing_t, upstream, upstream_t, resp_filters, resp_filters_t, resp_body, resp_body_t, resp_client_note]
     text: >-
       The request pipeline runs inside the Praxis AI gateway: the listener, the
       AI filters, the policy filter, routing, the upstream call, and the reverse
@@ -28,9 +28,9 @@ claims:
     elements: [listener, listener_t]
     text: >-
       Stage 1, the listener: Pingora accepts the TCP connection and Praxis
-      resolves the TLS certificate by SNI (steps 1 and 2); the listener's
+      resolves the TLS certificate by SNI (step 1); the listener's
       protocol type selects the handler, which loads a pipeline snapshot pinned
-      for the request's lifetime (step 3).
+      for the request's lifetime (steps 2 and 3).
     sources:
       - "praxis-ai-core:docs/architecture/life-of-a-request.md:7-12"
       - "praxis-ai-core:docs/architecture/life-of-a-request.md:48-53"
@@ -108,6 +108,7 @@ claims:
       Azure OpenAI, AWS Bedrock, or Google Vertex AI backend.
     sources:
       - "praxis-ai-core:docs/architecture/life-of-a-request.md:18-21"
+      - "ai:README.md:47-49"
       - "ai:README.md:53-59"
 
   - id: response-filters

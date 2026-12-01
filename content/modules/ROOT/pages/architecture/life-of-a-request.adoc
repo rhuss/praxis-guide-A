@@ -2,6 +2,7 @@
 
 // Sources:
 // praxis-ai-core:docs/architecture/life-of-a-request.md:7-29
+// praxis-ai-core:docs/architecture/life-of-a-request.md:37-39
 // praxis-ai-core:docs/architecture/life-of-a-request.md:41-53
 // praxis-ai-core:docs/architecture/life-of-a-request.md:70-88
 // praxis-ai-core:docs/architecture/life-of-a-request.md:92-101
@@ -9,9 +10,11 @@
 // praxis-ai-core:docs/architecture/life-of-a-request.md:127-143
 // praxis-ai-core:docs/architecture/life-of-a-request.md:150-154
 // praxis-ai-core:docs/architecture/body-buffering.md:11-38
+// praxis-ai-core:docs/architecture/body-buffering.md:40-59
 // praxis-ai-core:docs/architecture/body-buffering.md:61-93
 // praxis-ai-core:docs/architecture/body-buffering.md:111-139
 // praxis-ai-core:docs/architecture/body-buffering.md:206-235
+// praxis-ai-core:docs/architecture/pipeline-concepts.md:52-66
 // praxis-ai-core:docs/architecture/pipeline-concepts.md:68-84
 // praxis-ai-core:docs/filters/http/security/policy.md:6
 // praxis-ai-core:docs/filters/http/security/policy.md:12
@@ -19,7 +22,7 @@
 // praxis-ai-core:docs/filters/http/security/policy.md:52
 // praxis-ai-core:docs/security/policy-enforcement.md:5-6
 // ai:Cargo.toml:132
-// ai:README.md:53-59
+// ai:README.md:47-59
 // ai:README.md:89-90
 // ai:README.md:96-98
 // ai:docs/architecture/ai-inference.md:8-11
@@ -38,6 +41,7 @@
 // praxis:Cargo.toml:77
 // praxis:README.md:11
 // praxis:docs/architecture/life-of-a-request.md:8-30
+// praxis:docs/architecture/life-of-a-request.md:38-39
 
 This page follows one HTTP request through the Praxis AI gateway, from the TCP accept to the response the client receives.
 Praxis supplies the proxy runtime, listeners, TLS, load balancing, and filter framework.
@@ -59,7 +63,7 @@ Filter entries, conditions, and branch chains place a filter, skip it, or send t
 
 == Listener and pipeline snapshot
 
-Pingora accepts the TCP connection on the listener's bound address.
+Pingora, the proxy runtime, accepts the TCP connection on the listener's bound address.
 If the listener has TLS, Praxis resolves the certificate by server name indication (SNI) and can hot-reload the certificate without a restart.
 The listener's protocol field selects the handler: an HTTP listener reaches the Pingora HTTP handler and a TCP listener reaches the Pingora TCP handler.
 
@@ -77,7 +81,7 @@ Branch evaluation then reads `ctx.filter_results` and sets the loop index: it ca
 
 The `ai_operation` filter identifies the operation from the HTTP method, the normalized path, and protocol headers.
 It never reads the request body.
-One shared matcher consults the registries of every supported protocol, so a single filter recognizes all providers and publishes a typed operation match for branching.
+One shared matcher consults the registries of every supported protocol, so a single filter recognizes all providers and publishes a typed operation match, plus metadata and filter results for branching.
 The filter runs once in the request-head phase, which Praxis executes before any downstream filter's buffered body pre-read and before the main request phase.
 A body filter that runs under `BodyMode::StreamBuffer` therefore already has the operation match when it sees the body.
 
@@ -93,6 +97,7 @@ When no filter declares body access, the handler skips the body hooks entirely.
 
 A request `StreamBuffer` that the pipeline declares at build time is pre-read during the request phase, before upstream selection.
 The pre-read lets body filters influence routing, and its chunks wait in a queue for the later body hooks to drain.
+A pre-read is not released early: the whole body is forwarded at end-of-stream, and a chunk that takes the buffer past `max_bytes` returns 413.
 
 For an AI operation that carries a body, a body filter under `BodyMode::StreamBuffer` buffers the JSON envelope, extracts the routing signals from the buffered bytes, and only then releases the prefix and streams the remainder.
 The extracted facts include the model, the stream mode, and the store flag.
@@ -131,6 +136,7 @@ Retries of idempotent failures follow the cluster's retry configuration.
 
 Response filters run in reverse order, from index N to 0, and only the filters that ran during the request phase run.
 A filter skipped by a condition or by a skip-to branch is also skipped in the response phase and in both body phases.
+The exception is a `StreamBuffer` pre-read: it runs the request-body hooks before the request phase, so a filter that a skip-to branch later skips may already have read or rejected the body.
 A response filter sees the upstream response headers, can change them, and can reject the response.
 `response_conditions` can gate the filter further on response status or headers.
 Response body filters also run in reverse, with the same `BodyMode` logic and the same skipping of finished filters.
@@ -146,8 +152,8 @@ Managed Responses and their stores are experimental and absent from the default 
 
 The store is PostgreSQL or SQLite.
 PostgreSQL is an external service that the gateway reaches over the network through a connection pool, and its database URL is subject to the store's private-address checks.
-SQLite is a file-backed or in-memory local backend, and a file-backed database must use local storage that supports WAL shared memory.
-The diagram places the store outside the gateway frame because the record survives proxy restarts, not because every backend runs as a separate process.
+SQLite is a file-backed or in-memory local backend, and a file-backed database must use local storage that supports write-ahead log (WAL) shared memory.
+The diagram places the store outside the gateway frame because the record survives proxy restarts; the box is a storage subsystem, not a pipeline stage.
 
 == Read next
 
