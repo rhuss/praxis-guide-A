@@ -39,7 +39,6 @@
 // ai:docs/operations/README.md:50-68
 // ai:docs/features.md:80-83
 // ai:docs/features.md:100-118
-// ai:docs/architecture/responses-retained-payload.md:233-239
 // ai:docs/architecture/response-store.md:77-82
 // ai:docs/architecture/response-store.md:93-111
 // ai:docs/architecture/response-store.md:130-139
@@ -344,7 +343,7 @@ Place `policy` before `path_rewrite`, `url_rewrite`, and header-rewriting filter
 On a policy with MCP entity routes, the protocol classifier must publish metadata before `policy` evaluates the body, or the default `require_protocol_metadata: true` rejects the request (`praxis-ai-core:docs/filters/http/security/policy.md:114`).
 
 Policy decision and effect records are off until configured, and a verdict that was reached is emitted once per invocation, including a request denied before the pipeline starts (`policy:docs/content/auditing.md:19`, `policy:docs/content/auditing.md:27-40`).
-When auditing is configured, read the decision records from the audit sink (`policy:docs/content/auditing.md:21-25`) and use `span.trace_id` and `span_id` to join the trace a collector exports (`policy:docs/content/auditing.md:325-345`, `policy:docs/content/auditing.md:362-367`).
+When auditing is configured, read the decision records from the audit sink (`policy:docs/content/auditing.md:21-25`) and use `span.trace_id` and `span.span_id` to join the trace a collector exports (`policy:docs/content/auditing.md:325-345`, `policy:docs/content/auditing.md:362-367`).
 
 == Backend layer: did an upstream answer?
 
@@ -534,7 +533,8 @@ A dropped foreground stream may interrupt the request, and nothing keeps generat
 
 == Storage layer: the backend behind the store
 
-If the store backend is unreachable, the schema is older than the binary, or the database file is not on durable local storage, the gateway either does not start or cannot persist responses the client completes (`ai:docs/architecture/responses-retained-payload.md:233-239`).
+If the store backend is unreachable, the gateway refuses to start or fails store-backed requests closed (`ai:docs/architecture/response-store.md:93-111`, `ai:docs/architecture/response-store.md:130-139`).
+A schema older than the binary is refused at startup (`ai:docs/operations/store/schema-migration.md:3-5`), and a file-backed database must sit on local storage that supports WAL (`ai:docs/architecture/response-store.md:216-229`).
 The checks below use the persistence container from xref:./persistence.adoc[Persistence, retention, and recovery].
 
 . Check that the process started.
@@ -563,7 +563,7 @@ podman inspect --format '{{range .Mounts}}{{.Destination}}{{"\n"}}{{end}}' praxi
 +
 A relative `database_url` resolves against the working directory, which is the root-owned `/etc/praxis` in the container, so point it at a writable state directory and mount a volume there (`ai:docs/architecture/response-store.md:77-82`).
 
-. Check the pool defaults against the database.
+. Check readiness with the pool configuration.
 +
 Check: readiness still answers.
 +
