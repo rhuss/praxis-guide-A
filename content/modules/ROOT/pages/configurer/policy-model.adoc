@@ -173,7 +173,7 @@ Check: the gateway configuration names the policy filter.
 +
 [source,bash]
 ----
-rg -q 'filter: policy' praxis.yaml
+grep -q 'filter: policy' praxis.yaml
 ----
 // expect: exit 0
 
