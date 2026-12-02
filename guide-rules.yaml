@@ -244,6 +244,10 @@ rules:
     forbid:
       - 'production-ready'
       - 'generally available'
+  - glob: content/modules/ROOT/pages/reference/configuration.adoc
+    require:
+      - 'xref:\.\./overview/first-run\.adoc'
+      - '--validate'
   - glob: content/modules/ROOT/pages/**/*.adoc
     forbid:
       - '\bdocker\s+(run|pull|network|rm|exec)\b'

@@ -1,4 +1,224 @@
 = Configuration quick reference
-:guide-no-sources:
 
-// STUB
+// Sources:
+// praxis-ai-core:docs/operating/configuration.md:3-20
+// praxis:docs/operating/configuration.md:3-22
+// praxis-ai-core:docs/operating/configuration.md:23-39
+// praxis:docs/operating/configuration.md:24-42
+// praxis-ai-core:docs/operating/configuration.md:41-52
+// praxis:docs/operating/configuration.md:44-61
+// praxis-ai-core:docs/operating/configuration.md:54-65
+// praxis:docs/operating/configuration.md:63-80
+// praxis-ai-core:docs/operating/configuration.md:67-113
+// praxis:docs/operating/configuration.md:82-144
+// praxis-ai-core:docs/operating/configuration.md:115-129
+// praxis:docs/operating/configuration.md:146-161
+// praxis-ai-core:docs/operating/configuration.md:135-143
+// praxis:docs/operating/configuration.md:167-204
+// praxis-ai-core:docs/operating/configuration.md:145-153
+// praxis:docs/operating/configuration.md:174-187
+// praxis-ai-core:docs/operating/configuration.md:171-180
+// praxis:docs/operating/configuration.md:218-236
+// praxis-ai-core:docs/operating/configuration.md:216-223
+// praxis:docs/operating/configuration.md:272-279
+// praxis-ai-core:docs/operating/configuration.md:240-266
+// praxis:docs/operating/configuration.md:299-346
+// praxis-ai-core:docs/operating/configuration.md:268-322
+// praxis:docs/operating/configuration.md:348-415
+// praxis-ai-core:docs/operating/configuration.md:328-360
+// praxis:docs/operating/configuration.md:437-501
+// praxis-ai-core:docs/operating/configuration.md:685-719
+// praxis:docs/operating/configuration.md:912-961
+// praxis-ai-core:docs/operating/configuration.md:751-755
+// praxis:docs/operating/configuration.md:996-1001
+// praxis-ai-core:docs/developing/getting-started.md:178-215
+// praxis-ai-core:docs/filters/http/traffic_management/load_balancer.md:60
+// ai:docs/filters/reference.md:6-118
+
+Praxis reads one YAML configuration file, passed with `--config` or named by the `PRAXIS_CONFIG` environment variable.
+For how the sections fit together, see xref:configurer/configuration-model.adoc[The configuration model].
+For a first configuration on a running container, see xref:../overview/first-run.adoc[First run].
+
+== Top-level sections
+
+[cols="1,4"]
+|===
+| Section | Purpose
+
+| `listeners` | Named listeners to bind. Required.
+| `filter_chains` | Named, reusable filter chains that listeners reference by name.
+| `clusters` | Optional. Standalone cluster definitions used for health checks.
+| `admin` | Optional. Admin health endpoint and management API.
+| `body_limits` | Optional. Global body size ceilings.
+| `metrics` | Optional. Prometheus metric collection toggles.
+| `runtime` | Optional. Thread pool and logging tuning.
+| `shutdown_timeout_secs` | Optional. Shutdown budget, default 30 seconds.
+| `shutdown_drain_delay_secs` | Optional. Readiness-first drain delay, default 0. Present in the AI gateway source; the standalone {praxis-version} source does not list it.
+| `insecure_options` | Optional. Development and test overrides, default `false`.
+|===
+
+An HTTP listener needs at least one filter chain.
+A TCP listener that routes via `upstream` or `cluster` may omit `filter_chains`.
+
+== Listeners
+
+[cols="1,4"]
+|===
+| Field | Meaning
+
+| `name` | Required and unique; resolves the listener's pipeline at startup.
+| `address` | The address the listener binds.
+| `protocol` | `http` or `tcp`; defaults to `http`.
+| `filter_chains` | Ordered chain names to run.
+| `tls` | Optional TLS block for the listener.
+| `upstream` | TCP only. A static upstream address; exactly one of `upstream` or `cluster`.
+| `cluster` | TCP only. A load-balanced cluster name; exactly one of `upstream` or `cluster`.
+| `max_connections` | Concurrency cap; the snapshots define it differently, see below.
+| `downstream_read_timeout_ms` | How long the proxy waits for downstream body data.
+| `downstream_keepalive_timeout_ms` | Idle HTTP/1.x keep-alive timeout, 1 to 3600000 ms, applied in whole seconds and rounded up.
+| `tcp_session_timeout_ms` | TCP hard deadline after which active connections are terminated, regardless of activity.
+| `tcp_max_duration_secs` | Cap on total TCP session duration, regardless of activity.
+|===
+
+The default configuration binds to `127.0.0.1:8080`.
+The two snapshots define `max_connections` differently.
+The AI gateway snapshot caps concurrent requests on an HTTP listener and concurrent connections on a TCP listener, and TCP listeners with the same upstream, cluster, and timeouts share one limit.
+The standalone {praxis-version} snapshot caps concurrent connections per listener, and each listener has an independent limit.
+
+== Filter chains and filters
+
+A chain is a top-level `name` plus an ordered `filters` list.
+A listener's pipeline is its chains' filters concatenated in the order the listener lists the chains.
+HTTP filters such as `router` and `load_balancer` work only on HTTP listeners.
+TCP filters such as `tcp_access_log` work on both, because an HTTP listener's protocol stack includes TCP.
+Each entry names a filter and carries that filter's own options.
+
+[source,yaml]
+----
+filter_chains:
+  - name: routing
+    filters:
+      - filter: router
+        routes:
+          - path_prefix: "/"
+            cluster: backend
+      - filter: load_balancer
+        clusters:
+          - name: backend
+            endpoints: ["10.0.0.1:8080"]
+----
+
+Praxis AI filters are grouped by the task they serve, and the core filter reference covers base proxy filters.
+Filter fields are in xref:./filters.adoc[Filter catalog].
+For choosing a filter, see xref:configurer/filter-catalog.adoc[Filter selection catalog].
+A filter's `failure_mode` is `open` (continue on error) or `closed` (reject the request), and security-critical filters reject open mode by default.
+
+== Clusters
+
+The top-level `clusters` section feeds health checks, the `/api/stats` admin view, and startup key-permission checks, never proxied traffic.
+The data path builds its upstreams from clusters defined inline in the `load_balancer` or `tcp_load_balancer` filter.
+An inline cluster with the same name as a top-level declaration can omit its endpoints, and validation fills them in from the declaration.
+When the inline list is present it remains the routing truth, and validation warns when it diverges from the declaration.
+An inline `health_check` is rejected; probes are configured only at top level.
+A cluster's `slow_start` needs the experimental build feature, and the key is rejected without it; see xref:./build-features.adoc[Build features and defaults].
+
+== Admin
+
+[cols="1,3"]
+|===
+| Listener | Serves
+
+| `admin.metrics_address` | `/healthy`, `/ready`, `/metrics`
+| `admin.address` | `/api/kv/*`, `/api/pipelines`, `/api/log-level`, `/api/stats`
+|===
+
+Either listener can be configured without the other, and other paths return `404 NOT FOUND`.
+Neither listener has authentication.
+The admin API must bind to a loopback address unless `insecure_options.allow_public_admin: true` is set.
+The health and metrics listener has no loopback check, so bind it to a specific interface and limit access with network controls.
+`admin.verbose: true` adds per-cluster detail to `/ready` and defaults to `false`.
+The snapshots differ on readiness.
+The AI gateway has `admin.readiness`, defaulting to `serving` (HTTP 200 even when an upstream cluster is degraded), with `upstreams` returning 503 when any checked cluster has zero healthy endpoints.
+The standalone {praxis-version} source documents `/ready` as returning 503 when any cluster has zero healthy endpoints, without a `readiness` setting.
+
+== Private upstreams
+
+[cols="1,3"]
+|===
+| Option | Effect
+
+| `insecure_options.allow_private_upstreams` | Allows runtime upstream connections that resolve to private or reserved addresses. Without it, DNS-resolved upstreams in RFC 1918, loopback, link-local, CGNAT, and IPv6 unique-local ranges are rejected on the TCP and HTTP data planes, including `iterative_request_router` sub-requests. Literal `host:port` upstreams are unaffected and are gated at configuration time by `allow_private_endpoints`.
+| `insecure_options.allow_private_endpoints` | Allows cluster endpoints to resolve to loopback, link-local, or cloud metadata addresses, which are blocked by default as SSRF protection.
+| `trusted_private_endpoints` on an inline cluster | Allows named endpoint hostnames to resolve to RFC 1918 or IPv6 unique-local addresses; loopback, link-local, and cloud metadata stay refused. Hostnames only, HTTP clusters only.
+|===
+
+[CAUTION]
+====
+`insecure_options` flags are for development and testing, each demotes a security check from an error to a warning, and all default to `false`.
+====
+
+A change to `insecure_options.allow_private_upstreams` is rejected on reload while bound TCP listeners exist, or while a bound listener has an enabled `forward_proxy` block.
+In the standalone {praxis-version} snapshot, the CONNECT runtime is not part of the release and the `forward_proxy` block accepts no CONNECT.
+
+== Validate, dump, and reload
+
+`--validate` (`-t`) loads the file through the same parsing and validation path as startup, including filter pipeline construction and ordering checks, and binds no listener ports.
+The AI gateway snapshot also compiles built-in policies and validates access-log sink configuration.
+It exits `0` on success, or non-zero with the error on stderr, and warnings go to stderr either way.
+
+Check: a valid configuration exits 0.
+
+[source,bash]
+----
+praxis --validate --config praxis.yaml
+----
+// expect: exit 0
+
+`--dump` (`-T`) runs the same validation and then writes the parsed configuration to stdout as YAML, with defaults applied and top-level listener chains resolved.
+The two flags are mutually exclusive.
+
+=== Reload
+
+Praxis watches the configuration file.
+When it changes, the server validates the new file, rebuilds the filter pipelines, and swaps them atomically without a restart.
+In-flight requests finish on the old pipeline, and new requests use the new one.
+If the new file is invalid, the server logs the error and keeps the old configuration.
+
+Dynamically reloadable:
+
+- Filter pipeline configuration
+- `metrics.filter_duration`
+- Router routes and path mappings
+- Load balancer endpoints and weights
+- Rate limit and circuit breaker settings
+- Health check configuration
+- `runtime.log_overrides`
+
+Requires a restart, logged as a warning:
+
+- `runtime.logging` destination or buffering
+- Listener add, remove, or address rebind
+- A listener's `max_connections`, `downstream_read_timeout_ms`, or `downstream_keepalive_timeout_ms`
+- Compression module addition
+- TLS enable or disable, and any change inside a listener's `tls` block
+- Startup-only `runtime` settings
+- The `admin` section
+
+Rejected on reload, with nothing changed:
+
+- A protocol change on an existing listener
+- Grouped TCP listeners whose `filter_chains` or `max_connections` disagree
+- A change to a bound TCP listener's `upstream`, `cluster`, `tcp_session_timeout_ms`, or `tcp_max_duration_secs`, or removal of a bound TCP listener
+- A change to a bound HTTP listener's `forward_proxy` block, or removal of a bound listener that has one
+- A change to `insecure_options.allow_private_upstreams` while TCP listeners exist or a bound listener has an enabled `forward_proxy` block
+
+Stateful filters reset on reload: rate limiters see a brief burst window and circuit breakers a closed circuit.
+Key-value store entries, unchanged sticky-session bindings, and the unhealthy flag of unchanged clusters survive.
+For the full reload workflow on a running container, see xref:admin/config-lifecycle.adoc[Configuration lifecycle].
+
+== Related pages
+
+- xref:configurer/configuration-model.adoc[The configuration model] describes the configuration sections and their fields.
+- xref:admin/config-lifecycle.adoc[Configuration lifecycle] covers validation, reload, and restart in operation.
+- xref:./filters.adoc[Filter catalog] lists filter fields.
+- xref:./build-features.adoc[Build features and defaults] lists feature-gated options.
