@@ -1,4 +1,111 @@
 = Send your first AI request
-:guide-no-sources:
 
-// STUB
+// Sources:
+// ai:docs/getting-started/quickstart.md:8-22
+// ai:docs/getting-started/quickstart.md:78-89
+// ai:docs/getting-started/quickstart.md:91-122
+// ai:docs/conformance/specs/openai-openapi.yaml:21746-21774
+// ai:docs/operations/README.md:43-63
+// ai:docs/getting-started/build-from-source.md:177-189
+// ai:docs/guides/routing.md:64-72
+// ai:docs/developing/cli-vllm-through-praxis.md:686-691
+// ai:docs/guides/token-usage.md:3-7
+// ai:docs/guides/guardrails.md:100-103
+// ai:docs/operations/capacity-planning.md:3-9
+// ai:docs/features.md:17-33
+// ai:docs/features.md:78-83
+// ai:docs/developing/release.md:135-142
+// ai:examples/configs/time-to-first-token.yaml:8-10
+
+A first request proves three things at once: the gateway is running with a route to the provider, your caller credential reaches the provider, and the model is available to your account.
+Send it before you build a client, so a failure has one request and one log to inspect.
+
+== Before you start
+
+You need:
+
+* a running standard Praxis AI {ai-version} gateway with a route to OpenAI; xref:../admin/deploy-gateway.adoc[Deploy the AI gateway] covers the deployment
+* an OpenAI API key with access to the model you request
+* outbound DNS and HTTPS from the gateway to `api.openai.com`
+
+The standard image builds the `full` feature set, which currently contains `standard`.
+The commands address a gateway on `127.0.0.1:8080`.
+Change the address if your deployment publishes a different host or port.
+
+== Send the request
+
+. Export the key in the shell that runs `curl`.
++
+[source,bash]
+----
+export OPENAI_API_KEY='<your-openai-api-key>'
+----
+
+. Send a Responses request with the model `gpt-4o` and the input `Hello`.
++
+Check: the request returns HTTP 200 with a Responses JSON object from OpenAI.
++
+[source,bash]
+----
+curl --fail-with-body -sS -w '\nHTTP %{http_code}\n' \
+  http://127.0.0.1:8080/v1/responses \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer $OPENAI_API_KEY" \
+  -d '{"model": "gpt-4o", "input": "Hello"}'
+----
+// expect: contains "HTTP 200" and matches /"object"\s*:\s*"response"/
+
+The example uses `gpt-4o`.
+Use a model your OpenAI account can access.
+The gateway forwards the caller's `Authorization` header to OpenAI and holds no credentials of its own on this route.
+
+A `200` response is a Responses JSON object from OpenAI.
+Its `object` field is `response`, and its `output` array holds the generated message in an `output_text` content part.
+The model's text varies between requests, so read the structure rather than the wording.
+
+. Check the gateway log for the request.
++
+The log command depends on how the gateway runs; xref:../admin/deploy-gateway.adoc[Deploy the AI gateway] names the log location for the deployment.
+The operations guide lists access logs and request IDs among the observability signals for a request.
++
+Check: the gateway log shows the request.
+
+== When the request fails
+
+An HTTP error can come from the gateway or from the provider, and authentication, permissions, model access, quota, and request validation fail independently of proxy routing.
+Read the status code first, then the response body.
+
+[cols="1,4",options="header"]
+|===
+| Status | Where to look
+
+| `401` or `403`
+| Whether the rejection came from the gateway (authentication or policy) or from the provider (the credential or its permissions).
+| `404`
+| The request path and the model that the backend serves.
+| `429`
+| The rate limit or quota that applies to the request; a metering filter can also reject with `429` when the metering service reports no remaining balance.
+| `5xx`
+| The upstream reply and the gateway log; the gateway answers `503` when it nears its file-descriptor limit.
+|===
+
+A `401` from OpenAI still means the gateway reached the provider; check the key, the model access, and the quota.
+For the full triage, see xref:developer/troubleshoot.adoc[Troubleshoot your request path].
+
+== What the standard image does not do
+
+The standard image classifies, transforms, and forwards AI traffic.
+This route only classifies and forwards native Responses traffic, so it adds no conversation storage, tool execution, guardrails, or client authentication.
+
+Managed Responses, response stores, Conversations, the agentic loop, and MCP tool execution are experimental and off by default.
+The {ai-experimental-image} image builds `full,openai-all,store-all` and adds the experimental OpenAI groups plus the SQLite and PostgreSQL store backends.
+
+* xref:developer/tools-and-agents.adoc[Tools and agent traffic] covers tool execution, which needs the experimental image.
+* xref:developer/conversation-state.adoc[Conversation state] covers managed conversation state, which needs the experimental image.
+* xref:../reference/build-features.adoc[Build features and defaults] lists the feature sets.
+
+== Next steps
+
+* xref:developer/choose-api-path.adoc[Choose your API path] matches your client protocol and backend to a native or translated mode.
+* xref:developer/authenticate.adoc[Authenticate clients and callers] separates caller authentication from the credentials the gateway uses upstream.
+* xref:developer/troubleshoot.adoc[Troubleshoot your request path] traces a failing request from the status code to the matching log or metric.
