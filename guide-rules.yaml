@@ -203,6 +203,12 @@ rules:
       - 'mTLS'
       - '\[WARNING\]'
       - 'xref:\.\./configurer/credentials\.adoc'
+  - glob: content/modules/ROOT/pages/admin/health-observability.adoc
+    require:
+      - '/metrics'
+      - 'loopback'
+      - 'opentelemetry'
+      - '\[WARNING\]'
   - glob: content/modules/ROOT/pages/**/*.adoc
     forbid:
       - '\bdocker\s+(run|pull|network|rm|exec)\b'

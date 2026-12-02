@@ -1,4 +1,401 @@
 = Health, admin endpoints, and observability
-:guide-no-sources:
 
-// STUB
+// Sources:
+// praxis-ai-core:docs/operating/observability.md:3-5
+// praxis-ai-core:docs/operating/observability.md:9-30
+// praxis-ai-core:docs/operating/observability.md:37-64
+// praxis-ai-core:docs/operating/observability.md:66-71
+// praxis-ai-core:docs/operating/observability.md:73-130
+// praxis-ai-core:docs/operating/observability.md:158-163
+// praxis-ai-core:docs/operating/observability.md:231-250
+// praxis-ai-core:docs/operating/observability.md:305-340
+// praxis-ai-core:docs/operating/observability.md:367-379
+// praxis-ai-core:docs/operating/observability.md:459-491
+// praxis-ai-core:docs/operating/observability.md:517-539
+// praxis-ai-core:docs/operating/health-checking.md:238-290
+// praxis-ai-core:docs/operating/health-checking.md:292-327
+// praxis-ai-core:docs/operating/tracing.md:3-32
+// praxis-ai-core:docs/operating/tracing.md:89-97
+// praxis-ai-core:docs/operating/configuration.md:135-180
+// praxis-ai-core:docs/operating/build-features.md:133-134
+// praxis-ai-core:crates/core/src/config/admin.rs:62-68
+// praxis:docs/operating/observability.md:32-37
+// praxis:docs/operating/observability.md:731-733
+// praxis:docs/operating/health-checking.md:320-379
+// praxis:docs/operating/configuration.md:167-237
+// praxis:docs/operating/tracing.md:3-6
+// praxis:docs/operating/build-features.md:152-153
+// praxis:docs/release.md:212-213
+// praxis:crates/core/src/config/admin.rs:42-53
+// praxis:crates/server/Cargo.toml:53
+// praxis:Containerfile:41
+// praxis:examples/configs/operations/container-default.yaml:13-20
+// ai:docs/developing/release.md:243-246
+// ai:server/src/default.yaml:11-14
+// ai:server/src/main.rs:89-98
+// ai:Containerfile:154-157
+// ai:docs/features.md:80-83
+// ai:docs/features.md:120-125
+// ai:server/Cargo.toml:25-27,59,82
+// ai:docs/architecture/opentelemetry.md:3-12
+// ai:docs/architecture/opentelemetry.md:18-40
+// ai:docs/filters/observability/time_to_first_token.md:6-24
+// ai:filters/src/time_to_first_token/mod.rs:4-13,41-42
+// ai:filters/src/llm_metrics.rs:78-84
+// ai:docs/filters/observability/token_usage_metrics.md:6-24
+// ai:filters/src/token_usage/metrics.rs:4-14,42-49,318-327
+// ai:filters/src/register.rs:236-241,274-281
+
+Praxis exposes four signal families: health endpoints, Prometheus metrics, logs, and traces (`praxis-ai-core:docs/operating/observability.md:3-5`).
+The standalone proxy and the AI gateway serve the same endpoint shapes on different default ports, and their builds enable tracing differently.
+Each signal answers a narrower question than it appears to, and the difference matters during an incident.
+
+== What each signal can and cannot tell
+
+[cols="1,3,3",options="header"]
+|===
+| Signal | Answers | Does not answer
+
+| `/healthy`
+| Whether the process accepts connections (`praxis-ai-core:docs/operating/health-checking.md:243-246`).
+| Whether an upstream, route, filter, or credential works.
+
+| `/ready`
+| Whether the replica is serving, and whether any checked cluster has zero healthy endpoints.
+The AI gateway gates the second answer behind `admin.readiness: upstreams` (`praxis-ai-core:docs/operating/health-checking.md:252-284`).
+| Whether a particular request will succeed.
+A passing readiness check can coexist with a degraded cluster.
+
+| `/metrics`
+| Request and connection counts, durations, and proxy errors over the scrape window (`praxis-ai-core:docs/operating/observability.md:66-71`).
+| Business outcomes, tenant authorization, or which resolved peer served a request.
+
+| Access logs
+| One structured record per completed request, with the configured fields (`praxis-ai-core:docs/operating/observability.md:459-464`).
+| Records dropped by a full sink queue, or an audit-grade record of every request (`praxis-ai-core:docs/operating/observability.md:522-539`).
+
+| Traces
+| Per-request spans when the binary is built with tracing and the request is sampled (`praxis-ai-core:docs/operating/tracing.md:89-97`).
+| Unsampled requests, request bodies, credentials, and Authorization or cookie headers.
+
+| Time to first token
+| The delay from request start to the first non-empty chunk of a successful `text/event-stream` response (`ai:docs/filters/observability/time_to_first_token.md:8-10`).
+| Non-streaming responses, failed responses, or total response latency.
+
+| Token counters
+| Provider-reported token counts for allowlisted tenants and models (`ai:docs/filters/observability/token_usage_metrics.md:6-10`).
+| Billing-grade settlement, unauthenticated requests, or tenant authorization (`ai:docs/filters/observability/token_usage_metrics.md:10-12`).
+|===
+
+== Ports and listeners
+
+The health and metrics endpoints and the management API can bind to separate listeners.
+`admin.metrics_address` serves `/healthy`, `/ready`, and `/metrics`.
+`admin.address` serves the `/api/*` management API, including `/api/log-level`.
+Either listener can be configured without the other, and the two must not overlap.
+Neither listener has authentication (`praxis-ai-core:docs/operating/configuration.md:135-146`).
+The standalone proxy documents the same split and path set (`praxis:docs/operating/configuration.md:167-204`).
+
+The two images ship different default ports.
+
+[cols="1,1,1,2",options="header"]
+|===
+| Deployment | Health and metrics | Management API | Notes
+
+| Standalone Praxis `{praxis-version}`
+| `127.0.0.1:9902`
+| Not bound unless `admin.address` is set
+| The image exposes `8080` and `9902`, and its health check probes `http://127.0.0.1:9902/healthy` (`praxis:docs/release.md:212-213`).
+The shipped container default configuration sets `admin.metrics_address` to `127.0.0.1:9902` (`praxis:examples/configs/operations/container-default.yaml:13-20`).
+
+| Praxis AI `{ai-version}`
+| `127.0.0.1:9901`
+| Not bound unless `admin.address` is set
+| The image exposes `8080` and `9901` (`ai:docs/developing/release.md:243-246`).
+The built-in default configuration sets `admin.metrics_address` to `127.0.0.1:9901`, and the image health check probes that address (`ai:server/src/default.yaml:11-14`, `ai:Containerfile:154-157`).
+|===
+
+`admin.metrics_address` defaults to disabled, so a configuration that omits the `admin` block binds no health or metrics listener (`praxis-ai-core:crates/core/src/config/admin.rs:62-68`, `praxis:crates/core/src/config/admin.rs:42-53`).
+The AI image reads its built-in `default.yaml` only when no configuration file is provided (`ai:server/src/main.rs:89-98`).
+A file passed with `-c` must contain its own `admin` block, or the image health check has nothing to reach.
+
+Both endpoint surfaces are compiled in by the `admin-api` build feature, which is on by default.
+A binary built without it exposes no admin endpoints regardless of either address (`praxis-ai-core:docs/operating/build-features.md:133-134`, `praxis-ai-core:docs/operating/observability.md:28-30`).
+
+== Liveness and readiness
+
+=== `/healthy`
+
+`/healthy` returns `200 OK` with `{"status":"ok"}` once the server accepts connections.
+It does not check upstreams, so it answers while every backend is down (`praxis-ai-core:docs/operating/health-checking.md:243-246`).
+The standalone proxy documents the same behavior (`praxis:docs/operating/health-checking.md:320-333`).
+
+=== `/ready`
+
+Readiness answers a different question, and the two snapshots answer it differently.
+
+On the standalone Praxis {praxis-version} proxy, `/ready` reports per-cluster health when active health checks are configured.
+It returns `503` when any cluster has zero healthy endpoints.
+A cluster is degraded when all of its endpoints are unhealthy, and one healthy endpoint keeps it healthy.
+Without health checks it returns `{"status":"ok"}` (`praxis:docs/operating/health-checking.md:335-379`).
+
+The AI gateway embeds the newer Praxis snapshot `{praxis-ai-core-commit-short}`.
+Its default `readiness: serving` returns `200` once the replica is serving, even when a cluster has zero healthy endpoints, and the body still reports the degraded cluster.
+Set `admin.readiness: upstreams` to return `503` in that state (`praxis-ai-core:docs/operating/health-checking.md:252-284`).
+In both modes, `/ready` returns `503` while the replica is initializing, draining, or stopped (`praxis-ai-core:docs/operating/health-checking.md:286-290`).
+`admin.readiness` is a startup setting, so changing it in a watched file logs a restart warning and leaves the running listener unchanged (`praxis-ai-core:docs/operating/configuration.md:171-173`).
+
+A passing `/ready` on the default AI gateway proves the replica is serving, not that its upstreams are healthy.
+On the standalone proxy, a passing `/ready` proves no checked cluster has lost every endpoint.
+Neither endpoint reports whether a specific route or filter handled a request correctly (`praxis-ai-core:docs/operating/health-checking.md:238-290`).
+
+`admin.verbose: true` adds per-cluster names and counts to `/ready`.
+It is off by default to avoid leaking internal topology, and the verbose response exposes cluster names and endpoint counts (`praxis-ai-core:docs/operating/health-checking.md:292-327`).
+
+[WARNING]
+====
+A passing health check does not mean a request will succeed.
+`/healthy` does not check upstreams, and the default AI `/ready` reports `200` with a degraded cluster, so a healthy gateway can still fail a request (`praxis-ai-core:docs/operating/health-checking.md:243-284`).
+====
+
+== The management API and the loopback rule
+
+`admin.address` serves `/api/kv/*`, `/api/pipelines`, `/api/log-level`, and `/api/stats`.
+Paths not listed return `404`, and neither listener has authentication (`praxis-ai-core:docs/operating/configuration.md:135-146`).
+
+The management API must bind to a loopback address such as `127.0.0.1` or `[::1]`.
+Any other address, including `0.0.0.0`, `[::]`, or a LAN IP, is a validation error unless `insecure_options.allow_public_admin: true` is set (`praxis-ai-core:docs/operating/configuration.md:176-180`).
+The health and metrics listener has no loopback check, so bind it to a specific interface and limit access with network controls when it is not on loopback (`praxis-ai-core:docs/operating/configuration.md:179-180`, `praxis:docs/operating/configuration.md:235-237`).
+
+A loopback listener also answers `421` on every path unless `Host` is a loopback IP literal or `localhost`.
+A request without a `Host` header is served.
+This blocks browser DNS rebinding, so point probes and scrapers at `127.0.0.1`, `[::1]`, or `localhost` (`praxis-ai-core:docs/operating/observability.md:22-26`, `praxis:docs/operating/observability.md:32-37`).
+
+The management API changes log verbosity without a restart by layering temporary overlays on the startup baseline.
+A `PUT` sets a global or per-module overlay, `GET` reads the baseline and active overlays, `HEAD` returns the same without a body, and `DELETE` clears an overlay before its timer expires.
+Overlays revert after `duration_secs`, which defaults to 300 seconds and has a maximum of 86400 (`praxis-ai-core:docs/operating/observability.md:37-64`).
+
+[WARNING]
+====
+The admin API has no authentication, so loopback binding is its access control.
+A non-loopback address is a validation error unless `insecure_options.allow_public_admin: true` is set.
+The health and metrics listener has no authentication either and has no loopback check, so exposing it needs network controls in front of it (`praxis-ai-core:docs/operating/configuration.md:138-139,176-180`).
+====
+
+== Metrics
+
+`/metrics` returns Prometheus text exposition format with content type `text/plain; version=0.0.4; charset=utf-8` (`praxis-ai-core:docs/operating/observability.md:369-370`).
+The standalone proxy uses the same exposition format (`praxis:docs/operating/observability.md:731-733`).
+
+HTTP request and TCP connection metrics are always on when admin is enabled.
+Per-filter duration histograms are opt-in with `metrics.filter_duration: true`.
+Recorder upkeep runs every five seconds while admin is enabled, independent of scrapes, so histogram buffers drain even when nobody scrapes (`praxis-ai-core:docs/operating/observability.md:66-71`).
+
+The request metrics use these names (`praxis-ai-core:docs/operating/observability.md:73-130`):
+
+* `praxis_http_requests_total` counts completed requests by `method`, `status_class`, `route`, and `cluster`.
+* `praxis_http_request_duration_seconds` is a histogram of wall-clock request duration with the same labels.
+* `praxis_http_active_requests` is a gauge of in-flight requests by `listener`.
+* `praxis_errors_total` counts proxy errors by `type`.
+
+The metrics cannot tell you everything about a request path.
+Overload rejections appear only in `praxis_overload_rejects_total`, not in `praxis_errors_total` (`praxis-ai-core:docs/operating/observability.md:127-130`).
+The `endpoint` label on `praxis_upstream_requests_total` is the configured address, not the resolved peer, so DNS does not grow cardinality, and series are never removed even across reloads (`praxis-ai-core:docs/operating/observability.md:231-250`).
+Overload pressure gauges are published only when `runtime.overload_gauges` is true and only on `admin.metrics_address`; `admin.address` answers `/metrics` with `404`, and `/api/stats` omits them (`praxis-ai-core:docs/operating/observability.md:158-163`).
+
+Every label dimension is on by default.
+Disabling a dimension merges series that differed only by that dimension, and the label set is read once at startup, so changing it needs a restart (`praxis-ai-core:docs/operating/observability.md:305-340`).
+
+Scrape the health and metrics listener, not the management API.
+The upstream example scrapes `127.0.0.1:9902` on a 15-second interval (`praxis-ai-core:docs/operating/observability.md:372-379`).
+For the AI image's built-in default, the same listener is `127.0.0.1:9901` (`ai:server/src/default.yaml:11-14`).
+
+=== Check the health and metrics endpoints
+
+The steps use the container names and published ports from xref:./deploy-proxy.adoc[Deploy the standalone proxy] and xref:./deploy-gateway.adoc[Deploy the AI gateway].
+The health and metrics listeners bind to loopback inside each container, so each check execs into the running container.
+
+. Check liveness on the standalone proxy.
++
+Check: the endpoint answers with an ok status.
++
+[source,bash]
+----
+podman exec praxis-proxy wget -qO- http://127.0.0.1:9902/healthy
+----
+// expect: contains '"status":"ok"'
++
+`/healthy` returns `200 OK` with `{"status":"ok"}` once the server accepts connections (`praxis:docs/operating/health-checking.md:320-333`).
+
+. Scrape the standalone proxy's metrics.
++
+Check: the scrape succeeds and returns a body.
++
+[source,bash]
+----
+podman exec praxis-proxy wget -qO- http://127.0.0.1:9902/metrics
+----
+// expect: exit 0
++
+`/metrics` returns Prometheus text exposition format (`praxis:docs/operating/observability.md:731-733`).
+
+. Check liveness on the AI gateway.
++
+Check: the endpoint answers with an ok status.
++
+[source,bash]
+----
+podman exec praxis-ai wget -qO- http://127.0.0.1:9901/healthy
+----
+// expect: contains '"status":"ok"'
++
+The AI image health check probes the same address (`ai:Containerfile:154-157`).
+
+. Check readiness on the AI gateway.
++
+Check: readiness reports ok.
++
+[source,bash]
+----
+podman exec praxis-ai wget -qO- http://127.0.0.1:9901/ready
+----
+// expect: contains '"status":"ok"'
++
+This configuration defines no active health checks, so `/ready` returns `{"status":"ok"}` (`praxis-ai-core:docs/operating/health-checking.md:258-260`).
+
+. Scrape the AI gateway's metrics.
++
+Check: the scrape succeeds and returns a body.
++
+[source,bash]
+----
+podman exec praxis-ai wget -qO- http://127.0.0.1:9901/metrics
+----
+// expect: exit 0
++
+The AI gateway exposes its filter metrics on the admin `/metrics` endpoint (`ai:docs/filters/observability/token_usage_metrics.md:6-12`).
+
+== Access logs
+
+The `access_log` filter writes one structured record per completed request (`praxis-ai-core:docs/operating/observability.md:459-464`).
+By default records go through the `tracing` subscriber with process logs.
+The upstream example places `request_id` before `access_log` (`praxis-ai-core:docs/operating/observability.md:461-472`):
+
+[source,yaml]
+----
+filter_chains:
+  - name: observability
+    filters:
+      - filter: request_id
+      - filter: access_log
+----
+
+The default fields are `method`, `path`, `client_ip`, `status`, `duration_ms`, `cluster`, `upstream`, `request_id`, `request_body_bytes`, and `response_body_bytes` (`praxis-ai-core:docs/operating/observability.md:474-487`).
+
+`PRAXIS_LOG_FORMAT=json` switches process and access logs from the default human-readable text to JSON, and both formats carry the same fields (`praxis-ai-core:docs/operating/observability.md:517-520`).
+`sample_rate` in `(0.0, 1.0]` cuts volume with a deterministic counter: of the first N requests, exactly `floor(N × sample_rate)` are logged (`praxis-ai-core:docs/operating/observability.md:489-491`).
+
+A `sink` moves access records off the subscriber onto a dedicated writer that always emits NDJSON.
+Sinks are best effort: each hands records to a background writer through a bounded queue of 8192 records, and when the queue is full records are dropped rather than blocking requests, with a warning reporting the running drop count.
+Use a sink for operational visibility, not as an audit-grade system of record (`praxis-ai-core:docs/operating/observability.md:522-539`).
+
+The access log can tell you which requests completed and how long they took, within the configured sampling and sink behavior.
+It cannot tell you about requests whose records were sampled out or dropped, and it is not a billing or audit system.
+
+== OpenTelemetry and the build-feature gate
+
+Praxis exports HTTP spans to an OTLP collector when built with the `otel` feature.
+Without it, Praxis creates no OTel spans and needs no collector, and the `trace_context` filter still propagates trace headers (`praxis-ai-core:docs/operating/tracing.md:3-5`, `praxis:docs/operating/tracing.md:3-6`).
+Set the top-level `telemetry` section and build with `otel`:
+
+[source,yaml]
+----
+telemetry:
+  otlp_endpoint: "http://otel-collector:4317"
+  sampling_rate: 0.1
+  service_name: "praxis-edge"
+----
+
+(`praxis-ai-core:docs/operating/tracing.md:7-16`)
+
+`otel` is off by default and pulls in a heavy `opentelemetry` and `tonic` dependency graph (`praxis-ai-core:docs/operating/build-features.md:134`).
+The standalone release image builds the proxy with its default features, which do not include `otel`, so tracing needs a source build with that feature (`praxis:crates/server/Cargo.toml:53`, `praxis:Containerfile:41`, `praxis:docs/operating/build-features.md:152-153`).
+
+The AI gateway has a second gate.
+Its `opentelemetry` Cargo feature adds AI routing decisions to the trace that Praxis core creates and exports.
+The feature is off by default, installs no exporter, and parses no OpenTelemetry environment variables; exporting, propagation, sampling, and request lifecycle tracing are configured through Praxis core (`ai:docs/architecture/opentelemetry.md:3-12`).
+Build it with:
+
+[source,bash]
+----
+cargo build --release -p praxis-ai-proxy --features opentelemetry
+----
+
+(`ai:docs/architecture/opentelemetry.md:5-8`)
+
+The standard AI image is built from `full`, which currently contains `standard`, and `opentelemetry` is a separate opt-in feature (`ai:docs/features.md:80-83,120-125`, `ai:server/Cargo.toml:25-27,59,82`).
+So AI routing spans also need a source build, not the release image.
+
+After `intelligent_route` selects a provider, the AI feature emits a short `routing.select` child span with bounded routing identity.
+After `provider_route` validates the candidate and resolves it to a cluster, it emits a `provider.route` child span that records `provider.id`, `provider.backend.cluster`, `provider.route.model`, `provider.route.candidate_id`, and sometimes `overlay.revision`.
+The recorded cluster does not prove that a downstream endpoint, pod, or model server served the request (`ai:docs/architecture/opentelemetry.md:18-40`).
+
+Praxis core records the request URL path and `User-Agent`, and the optional `request_id` filter can record a validated client-supplied request ID.
+It never records request or response bodies, Authorization or cookie headers, or exporter credentials.
+Those three values can still identify people, so keep secrets and personal data out of URL paths, `User-Agent` values, and request IDs, and control access to and retention in the collector.
+Sampling may omit spans, and an unsampled context has no exported span IDs to inspect (`praxis-ai-core:docs/operating/tracing.md:89-97`).
+
+Sampling is parent based: a sampled inbound parent is continued, an unsampled one stays unsampled, and new roots use `sampling_rate` (`praxis-ai-core:docs/operating/tracing.md:26-32`).
+This is not a hard volume limit, because a valid sampled remote parent is honored even when `sampling_rate` is zero.
+Where you need a hard limit, apply ingress controls; there is no listener-level trace-context trust policy.
+
+[WARNING]
+====
+A release image built from its default feature set does not export OTLP spans.
+The standalone proxy needs a build with `otel`, and the AI gateway needs a build with `opentelemetry` plus core tracing (`praxis:docs/operating/build-features.md:152-153`, `ai:docs/architecture/opentelemetry.md:9-12`, `ai:docs/features.md:120-125`, `ai:server/Cargo.toml:25-27,59,82`).
+Configuring `telemetry` or adding an OTel-gated filter to an image without those features does not create an exporter.
+====
+
+== Time to first token and token counters
+
+The AI gateway adds two observability filters, and neither is behind an extra Cargo feature (`ai:filters/src/register.rs:236-241,274-281`).
+
+`time_to_first_token` measures time-to-first-token for streaming AI responses (`ai:docs/filters/observability/time_to_first_token.md:6`).
+It activates only for successful `text/event-stream` responses, records the elapsed time on the first non-empty body chunk, and deactivates for the rest of the response (`ai:docs/filters/observability/time_to_first_token.md:8-10`).
+
+[source,yaml]
+----
+filter: time_to_first_token
+----
+
+The histogram is `praxis_ai_ttft_seconds` with `model` and `cluster` labels (`ai:filters/src/time_to_first_token/mod.rs:4-13,41-42`).
+The `model` label comes from metadata set by an upstream request fact filter such as `openai_responses_request`, `openai_chat_completions_request`, `anthropic_messages_request`, `anthropic_messages_to_chat_completions`, or the `model_to_header` value.
+If none runs first, samples are labeled `unknown`.
+The `cluster` label falls back to `unknown`.
+Distinct `model` values are capped at 1024 per process lifetime, and later values are labeled `other` (`ai:docs/filters/observability/time_to_first_token.md:12-16`, `ai:filters/src/llm_metrics.rs:78-84`).
+
+The TTFT signal cannot tell you about non-streaming or failed responses, because it activates only for successful SSE.
+It measures request start to the first non-empty chunk, not the complete response.
+A sample labeled `unknown` or `other` cannot distinguish models.
+
+`token_usage_metrics` emits bounded per-tenant Prometheus token counters from `token.*` metadata (`ai:docs/filters/observability/token_usage_metrics.md:6`).
+The metric is `praxis_ai_tokens_total{tenant, model, kind}`, with `kind` values `input`, `output`, and `total` (`ai:filters/src/token_usage/metrics.rs:4-14,318-327`).
+The filter fails configuration unless `allowed_tenants` and `allowed_models` are explicit, and requests without authenticated tenant metadata are skipped.
+Values outside either allowlist map to fixed overflow labels (`ai:docs/filters/observability/token_usage_metrics.md:10-12`).
+Declare it before `token_count`, because response hooks run in reverse order and the counts must be extracted first (`ai:docs/filters/observability/token_usage_metrics.md:14`).
+
+The token counters cannot tell you about unauthenticated requests, and an overflow label loses the tenant or model identity that produced it.
+Prometheus labels do not provide tenant authorization or billing-grade accounting (`ai:docs/filters/observability/token_usage_metrics.md:12`).
+
+[WARNING]
+====
+The admin `/metrics` endpoint is an operator boundary.
+Protect it with network policy and authentication.
+Prometheus labels do not provide tenant authorization or billing-grade accounting (`ai:docs/filters/observability/token_usage_metrics.md:12`).
+====
+
+== Where to go next
+
+For resource limits and scaling, see xref:./capacity.adoc[Capacity planning and scaling].
+For symptom-to-layer diagnosis, see xref:./diagnose.adoc[Diagnose a failing gateway].
+The xref:./config-lifecycle.adoc[Configuration lifecycle] page covers when an `admin` change needs a restart (`praxis-ai-core:docs/operating/configuration.md:171-173`).
