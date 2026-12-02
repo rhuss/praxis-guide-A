@@ -8,6 +8,8 @@
 // ai:docs/operations/README.md:43-63
 // ai:docs/getting-started/build-from-source.md:177-189
 // ai:docs/guides/routing.md:64-72
+// ai:docs/filters/control/token_rate_limit.md:98
+// ai:docs/architecture/ai-inference.md:8-11
 // ai:docs/developing/cli-vllm-through-praxis.md:686-691
 // ai:docs/guides/token-usage.md:3-7
 // ai:docs/guides/guardrails.md:100-103
@@ -27,6 +29,7 @@ You need:
 * a running standard Praxis AI {ai-version} gateway with a route to OpenAI; xref:../admin/deploy-gateway.adoc[Deploy the AI gateway] covers the deployment
 * an OpenAI API key with access to the model you request
 * outbound DNS and HTTPS from the gateway to `api.openai.com`
+* `curl` on the machine that sends the request
 
 The standard image builds the `full` feature set, which currently contains `standard`.
 The commands address a gateway on `127.0.0.1:8080`.
@@ -60,15 +63,12 @@ Use a model your OpenAI account can access.
 The gateway forwards the caller's `Authorization` header to OpenAI and holds no credentials of its own on this route.
 
 A `200` response is a Responses JSON object from OpenAI.
-Its `object` field is `response`, and its `output` array holds the generated message in an `output_text` content part.
-The model's text varies between requests, so read the structure rather than the wording.
+Its `object` field is `response`, and its `output` array holds a message item whose `content` array has an `output_text` part.
+Read the structure rather than the wording.
 
-. Check the gateway log for the request.
-+
-The log command depends on how the gateway runs; xref:../admin/deploy-gateway.adoc[Deploy the AI gateway] names the log location for the deployment.
-The operations guide lists access logs and request IDs among the observability signals for a request.
-+
-Check: the gateway log shows the request.
+The gateway writes its logs where you start it.
+If the container runs in the foreground, the request appears in that terminal; `podman logs praxis-ai` reads the log from another terminal when the container has that name.
+For other deployments, use the log command of the runtime that starts the gateway.
 
 == When the request fails
 
@@ -80,9 +80,9 @@ Read the status code first, then the response body.
 | Status | Where to look
 
 | `401` or `403`
-| Whether the rejection came from the gateway (authentication or policy) or from the provider (the credential or its permissions).
+| Whether the rejection came from the gateway (authentication or a guardrail) or from the provider (the credential or its permissions).
 | `404`
-| The request path and the model that the backend serves.
+| No eligible route candidate, and the model that the backend serves.
 | `429`
 | The rate limit or quota that applies to the request; a metering filter can also reject with `429` when the metering service reports no remaining balance.
 | `5xx`
