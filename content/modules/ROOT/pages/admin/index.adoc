@@ -8,6 +8,7 @@
 // ai:docs/getting-started/quickstart.md:3-4
 // ai:docs/getting-started/quickstart.md:61-89
 // praxis:docs/operating/configuration.md:24-42
+// praxis:docs/operating/configuration.md:63-114
 // praxis-ai-core:docs/operating/configuration.md:23-39
 // praxis-ai-core:docs/operating/configuration.md:54-61
 // praxis-ai-core:docs/operating/configuration.md:77-93
@@ -24,11 +25,13 @@
 // ai:Cargo.toml:132
 // praxis:Cargo.toml:77
 // praxis:SECURITY.md:3-7
+// policy:README.md:12-13
 // grid:README.md:3-10
 
 A platform administrator runs the Praxis proxy and the Praxis AI gateway as containerized services.
 You choose the release artifact and tag, mount and validate its configuration, start the instance, check its health, apply configuration changes, and replace the artifact when you upgrade.
 The gateway configurer decides what the YAML says; you decide which artifact runs it, how it is mounted and started, and how it stays healthy.
+The boundary matters because a configuration can be valid and still name a filter that the deployed artifact does not carry.
 Praxis is a Rust-based framework for building proxy servers, and Praxis AI is an AI gateway built on it (`praxis:README.md:11`, `ai:README.md:9-13`).
 Praxis supplies the proxy runtime, listeners, TLS, load balancing, and filter framework, and Praxis AI packages the AI filters and server on top of it (`ai:README.md:96-101`).
 
@@ -50,6 +53,7 @@ The standalone image answers `/healthy` on port 9902 (`praxis:docs/release.md:20
 A running instance watches its configuration file, validates a change, and swaps filter pipelines atomically without a restart (`praxis-ai-core:docs/operating/configuration.md:54-61`).
 An invalid file leaves the old configuration in service (`praxis-ai-core:docs/operating/configuration.md:54-61`).
 Listener address changes, TLS configuration changes, and the `admin` section need a restart (`praxis-ai-core:docs/operating/configuration.md:77-93`), and stateful filters reset on reload (`praxis-ai-core:docs/operating/configuration.md:115-116`).
+The standalone proxy documents the same reload behavior (`praxis:docs/operating/configuration.md:63-114`).
 
 == Where configuration ends and administration begins
 
@@ -63,7 +67,7 @@ A change can also be valid YAML and still need a restart, and that restart belon
 
 The first two pages deploy the two artifacts.
 The next six pages operate a deployed instance.
-The last two cover diagnosis and the optional AI Grid Network (AGN), which connects inference providers across Kubernetes clusters and publishes routing state for Praxis AI gateways (`grid:README.md:3-10`).
+The last two cover the optional AI Grid Network (AGN), which connects inference providers across Kubernetes clusters and publishes routing state for Praxis AI gateways (`grid:README.md:3-10`), and diagnosis.
 
 * xref:./deploy-proxy.adoc[Deploy the standalone proxy] chooses and pins the Praxis {praxis-version} image, mounts a configuration, validates it, starts the proxy, and exposes it without the admin surface.
 * xref:./deploy-gateway.adoc[Deploy the AI gateway] chooses the standard or experimental Praxis AI image, mounts its configuration, starts it, checks health, and sends a first request.
@@ -73,7 +77,7 @@ The last two cover diagnosis and the optional AI Grid Network (AGN), which conne
 * xref:./persistence.adoc[Persistence, retention, and recovery] covers the PostgreSQL or SQLite store for gateway-managed state, its ownership, retention, backup, and restore.
 * xref:./config-lifecycle.adoc[Configuration lifecycle] covers validating a file, applying supported changes by reload, restarting for the rest, and rolling out safely.
 * xref:./upgrades.adoc[Upgrades and version compatibility] covers independent release lines, pinned versions and the AI image's Praxis snapshot, a repeatable upgrade sequence, rollback, and FIPS.
-* xref:./multi-region.adoc[Multi-region with AGN] covers the AI Grid Network (AGN) technical preview across Kubernetes clusters, what the control plane decides, what you supply, and its preview limits.
+* xref:./multi-region.adoc[Multi-region with AGN] covers the AGN technical preview across Kubernetes clusters, what the control plane decides, what you supply, and its preview limits.
 * xref:./diagnose.adoc[Diagnose a failing gateway] works from symptom to layer: client, listener, filter, policy, backend, state, and storage.
 
 == The artifacts this track runs
@@ -82,18 +86,21 @@ Both deployment pages start from released container images on GitHub Container R
 Each release publishes version tags and moving tags.
 Praxis publishes `:<version>` and `:sha-<hash>` when the tag is pushed, then advances `:<major>.<minor>` and `:latest` only after a stable release is published (`praxis:docs/release.md:138-160`).
 Praxis AI lists `sha-<hash>`, `:<version>`, `:<major>.<minor>`, `:latest`, nightly, and branch tags (`ai:docs/developing/release.md:120-133`).
+Praxis publishes a nightly tag and dated nightly tags as well (`praxis:docs/release.md:138-147`).
 
 The proxy artifact choice is the standard image or the `-fips` variant, which every standard publish also pushes under the same tags (`praxis:docs/release.md:149-153`).
 The gateway adds a third variant.
 Every AI run that pushes a standard image also pushes an `-experimental` and a `-fips` variant under the same tag (`ai:docs/developing/release.md:135-146`).
 The standard AI image is built from `full`, which currently contains `standard`, and managed Responses, Conversations, their stores, and the agentic loop are experimental and off by default (`ai:docs/features.md:78-83`).
 The {ai-experimental-image} image is built with `full,openai-all,store-all`, which adds the experimental OpenAI groups and the SQLite and PostgreSQL store backends, but no other experimental filters (`ai:docs/developing/release.md:135-142`).
-Store-backed groups need a store backend at runtime (`ai:docs/features.md:115-118`), which is the artifact the xref:./persistence.adoc[Persistence, retention, and recovery] page requires.
+Store-backed groups need a store backend at runtime (`ai:docs/features.md:115-118`).
+The xref:./persistence.adoc[Persistence, retention, and recovery] page requires that image and a store backend.
 
 == Two releases, two Praxis snapshots
 
 The two artifacts do not run the same Praxis code.
 Praxis AI {ai-version} pins the Praxis snapshot `{praxis-ai-core-commit-short}` and Praxis Policy Engine {ai-ppe-version} (`ai:Cargo.lock:4035-4037`, `ai:Cargo.toml:132`).
+The Praxis Policy Engine is the policy evaluator for Praxis that covers standard policy use cases as well as AI inference and agents (`policy:README.md:12-13`).
 The standalone Praxis {praxis-version} image embeds the policy engine at {praxis-ppe-version} (`praxis:Cargo.toml:77`).
 A gateway page in this track describes the snapshot the AI image embeds, and the proxy page describes the Praxis release.
 The xref:../overview/versions-and-support.adoc[Versions and support status] page states the full baseline.
