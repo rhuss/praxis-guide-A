@@ -69,6 +69,7 @@ Check the documentation for the binary you run before copying a field name.
 IMPORTANT: The top-level `clusters` section feeds health checks, the `/api/stats` admin view, and startup key-permission checks, never proxied traffic.
 The data path builds its upstreams from the clusters declared inline in the `load_balancer` or `tcp_load_balancer` filter.
 Set the strategy and the connection timeouts on the inline cluster, and set `health_check` on the top-level declaration, because an inline `health_check` is rejected.
+An inline cluster with the same name as its top-level declaration can omit its endpoints, and validation fills them in from the declaration.
 
 == Timeouts
 
@@ -112,7 +113,7 @@ All fields are optional, and omitted fields use Pingora's built-in defaults.
 The `endpoint_selector` filter has its own `connection` block with the same timeout fields for the upstream it selects.
 Its `http_version` field mirrors a cluster's `http.version` and defaults to HTTP/1.1.
 
-Listener-level `downstream_read_timeout_ms` and `downstream_keepalive_timeout_ms` are different: a change to either needs a restart, because a listener's downstream timeouts are startup settings.
+Listener-level `downstream_read_timeout_ms` and `downstream_keepalive_timeout_ms` are different: a change to either needs a restart.
 
 == Circuit breaking
 
@@ -145,8 +146,8 @@ The limiter injects `X-RateLimit-Limit`, `X-RateLimit-Remaining`, and `X-RateLim
 
 In `per_ip` mode, IPv4 clients are keyed by full address and IPv6 clients by network prefix.
 `ipv6_prefix_len` defaults to 128, which is one bucket per address.
-Set 64 on an internet-facing listener, because one subscriber normally controls a whole /64 and can rotate source addresses to get a fresh burst on every request.
-Keep 128 inside a cluster or a LAN, because a node or segment shares one /64.
+Set 64 on an internet-facing listener, because one subscriber normally controls at least one /64 and often a /56 or /48, and can rotate source addresses to get a fresh burst on every request.
+Keep 128 inside a cluster or a LAN, because a node's /64 pod range or a segment's /64 would put every pod or host in one bucket.
 
 The per-IP table fails closed at 200,000 keys that are still within their idle window of `2 * burst / rate` seconds.
 Every previously unseen client then receives a 429 until entries age out.
@@ -159,6 +160,7 @@ The standalone proxy documentation states the same locality without exposing the
 
 [source,yaml]
 ----
+# AI gateway only: the standalone rate_limit has no scope field.
 - filter: rate_limit
   mode: per_ip        # "per_ip" or "global"
   scope: local        # counters are process-local
@@ -290,7 +292,7 @@ The default is `round_robin`.
 
 | `round_robin` | Backends are uniform; start here
 | `least_connections` | Latency or request cost varies
-| `p2c` | Latency varies and comparing two sampled endpoints is enough
+| `p2c` (Power of Two Choices) | Latency varies and comparing two sampled endpoints is enough
 | `consistent_hash` | Session affinity or cache locality matters
 |===
 
@@ -334,11 +336,11 @@ A canary rollout uses a proportional strategy such as round-robin and gives one 
 Gradual migration shifts traffic between old and new backends by changing weights across config reloads.
 
 A cluster's `max_connections` bounds the requests in flight to that cluster, so one slow upstream cannot take all capacity.
-A request routed to a cluster at its ceiling is shed with 503 and `Retry-After: 1` before an endpoint is selected, and it is counted in `praxis_cluster_overload_rejects_total` with the `cluster` label.
+In the AI gateway snapshot, a request routed to a cluster at its ceiling is shed with 503 and `Retry-After: 1` before an endpoint is selected, and it is counted in `praxis_cluster_overload_rejects_total` with the `cluster` label.
 Each cluster on a listener has its own budget, and a request pinned by session affinity skips endpoint selection and therefore this ceiling.
 
 `endpoint_selector` is a different way to choose the upstream.
-It selects an endpoint from a trusted mutation source, and original client-supplied header values are deliberately ignored to prevent SSRF.
+It selects an endpoint from a trusted mutation source, and original client-supplied header values are deliberately ignored to prevent server-side request forgery (SSRF).
 The resolved value must be a single `host:port` authority.
 If no trusted value is found and `required` is false, the filter does nothing and continues, while empty values are rejected as an error.
 When an endpoint is preset, the load balancer publishes the routed cluster's application metadata for it, and the preset address is assumed to belong to that cluster.
@@ -470,6 +472,14 @@ curl http://127.0.0.1:9902/healthy
 ----
 // expect: contains "ok"
 . Read `/metrics` for the counters and gauges above, and `/ready` for per-cluster health when active checks are configured.
++
+Check: the readiness endpoint reports per-cluster health.
++
+[source,bash]
+----
+curl -s http://127.0.0.1:9902/ready
+----
+// expect: contains "clusters"
 . After a reload, read `/api/pipelines` to confirm the resolved pipeline that the listener now runs.
 
 xref:./configuration-model.adoc[The configuration model] explains how the YAML sections become a pipeline.
