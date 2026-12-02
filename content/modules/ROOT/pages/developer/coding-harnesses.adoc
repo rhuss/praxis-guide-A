@@ -1,4 +1,304 @@
 = Coding harnesses
-:guide-no-sources:
 
-// STUB
+// Sources:
+// ai:README.md:60-64
+// ai:docs/developing/cli-vllm-through-praxis.md:6-20
+// ai:docs/developing/cli-vllm-through-praxis.md:28-43
+// ai:docs/developing/cli-vllm-through-praxis.md:49-100
+// ai:docs/developing/cli-vllm-through-praxis.md:102-133
+// ai:docs/developing/cli-vllm-through-praxis.md:135-157
+// ai:docs/developing/cli-vllm-through-praxis.md:192-208
+// ai:docs/developing/cli-vllm-through-praxis.md:280-311
+// ai:docs/developing/cli-vllm-through-praxis.md:444-471
+// ai:docs/developing/cli-vllm-through-praxis.md:503-520
+// ai:docs/developing/cli-vllm-through-praxis.md:533-562
+// ai:docs/developing/cli-vllm-through-praxis.md:728
+// ai:docs/developing/cli-vllm-through-praxis.md:1015-1025
+// ai:docs/developing/cli-vllm-through-praxis.md:1039-1090
+// ai:docs/developing/cli-vllm-through-praxis.md:262-270
+// ai:docs/developing/cli-vllm-through-praxis.md:371-384
+// ai:docs/developing/cli-vllm-through-praxis.md:564-576
+// ai:docs/conformance/coding-harness-compatibility.md:3-10
+// ai:docs/conformance/coding-harness-compatibility.md:12-28
+// ai:docs/conformance/coding-harness-compatibility.md:30-45
+// ai:docs/conformance/coding-harness-compatibility.md:47-59
+// ai:docs/developing/vllm-qualification.md:3-16
+// ai:docs/features.md:80-92
+// ai:docs/features.md:102-105
+// ai:docs/features.md:120-125
+// ai:server/Cargo.toml:24-84
+// ai:docs/getting-started/choose-client-and-provider.md:15-27
+// ai:docs/getting-started/choose-client-and-provider.md:44-49
+// ai:docs/filters/apis/anthropic_messages_to_chat_completions.md:12
+
+A coding harness is an interactive client that reads files, calls tools, and edits a workspace through a model API.
+Codex, Claude Code, OpenCode, and pi each speak one of the three model APIs the gateway accepts, so the route to the backend depends on the harness.
+This page maps each harness to its client API, reports what the upstream compatibility matrix verified, names the GPU and build prerequisites, and gives you a check to run with your own client.
+xref:./choose-api-path.adoc[Choose your API path] covers the general decision between native forwarding and translation.
+
+== Which client API each harness speaks
+
+[cols="2,3,3",options="header"]
+|===
+| Harness | Client API | Gateway route
+
+| Codex
+| OpenAI Responses
+| `/v1/responses`
+
+| Claude Code
+| Anthropic Messages
+| `/v1/messages`
+
+| OpenCode
+| OpenAI Chat Completions
+| `/v1/chat/completions`
+
+| pi
+| OpenAI Chat Completions
+| `/v1/chat/completions`
+|===
+
+The client API decides the gateway route, and the backend decides the mode.
+A backend that serves the matching API is a native path.
+A backend that serves only Chat Completions needs a translation when the client speaks Responses or Messages.
+Codex therefore has a native `/v1/responses` path and a translated Chat Completions path, and Claude Code has a native `/v1/messages` path and a translated Chat Completions path.
+OpenCode and pi use Chat Completions on both sides.
+One gateway can serve all four clients at once.
+The all-in-one example puts Codex on its own listener because its client tools need `openai_client_tool_compat`, which needs `openai_stream_events`, which fails closed outside an `iterative_request_router` step.
+That step buffers a response unless a filter selects streaming, which would hold back the native Messages and Chat Completions turns, so the example gives Codex a second port.
+
+== What the compatibility matrix verified
+
+The upstream compatibility matrix reports a GPU run from November 25, 2026.
+It ran Codex CLI 0.170.0 and Claude Code 2.1.278 against vLLM on an NVIDIA A10G, over both the native route and the translated route.
+The run used vLLM 0.32.0 with the `hermes` tool parser and `deepseek_r1` or `qwen3` reasoning parsers, and it identifies its Praxis build and image digest.
+Each result applies only to the client, route, configuration, and build on its card.
+The matrix does not report OpenCode or pi results, and OpenShell deployment remains unvalidated.
+
+**Supported** means the recorded configuration passed a real-client GPU or release-cluster scenario.
+**Supported with limitations** means it passed within the stated boundary.
+**Not validated** means the cited evidence leaves the outcome open, not that the capability failed.
+
+[cols="4,2,2",options="header"]
+|===
+| Capability | Native route | Translated route
+
+| Codex: start a session and receive a usable tool call
+| Supported
+| Supported
+
+| Codex: apply a patch, send the tool result, and run a shell verifier
+| Supported
+| Supported
+
+| Codex: hosted web search
+| Supported
+| Supported
+
+| Codex: return reasoning usage on an edit
+| Supported
+| Not validated
+
+| Codex: trigger client self-compaction, and continue sending requests after it
+| Supported
+| Not validated
+
+| Claude Code: complete a coding task in acceptEdits mode
+| Supported
+| Supported
+
+| Claude Code: complete a coding task in auto mode
+| Supported
+| Supported
+
+| Claude Code: finish read-only planning
+| Supported
+| Not validated
+
+| Claude Code: trigger client self-compaction
+| Supported
+| Not validated
+
+| Claude Code: resolve built-in WebSearch and deliver a usable final answer
+| Not validated
+| Supported with limitations
+|===
+
+The verified Codex capabilities exercised a client-owned tool loop: Codex sent a grammar-based patch, Praxis carried the patch output back, and the client ran a shell verifier.
+Both edit routes wrote the exact expected file, and the hosted web search case cited an exact returned source URL.
+The verified Claude Code capabilities ran under the deterministic permission modes; the translated WebSearch row is limited because the model can omit the call or finish without a usable answer.
+
+Everything outside that table stays open.
+Neither client has validated finishing a task after compaction.
+Codex has not validated replaying full history with `store:false` and retaining developer instructions across turns, stored continuation with `previous_response_id`, developer-configured MCP, an edit inside OpenShell, or image and WebSocket sessions.
+Claude Code has not validated making a tool call after compaction, a total-token limit, bearer and `x-api-key` credentials independently, or provider beta headers.
+Normal stream completion, failed and interrupted streams, usage accounting, oversized requests, guardrails and isolation, and release drift are also unvalidated for both clients.
+
+IMPORTANT: Do not read a `Not validated` row as a supported capability, and do not generalize a supported row to a different model, parser, or gateway build.
+
+The GPU suite and the client acceptance lanes publish `qualification.json` with the per-case outcomes, so you can inspect the evidence for the build you deploy rather than rely on this summary.
+
+== The vLLM path and the GPU prerequisite
+
+The verified self-hosted path serves inference with vLLM, an OpenAI-compatible server that needs a GPU.
+The gateway itself does not need a GPU; the GPU requirement belongs to vLLM.
+The upstream run used an NVIDIA A10G.
+The client guide offers two ways to get a vLLM server: an on-demand GPU endpoint that provisions a temporary GPU and publishes a URL, or a local server on a GPU you already have.
+
+For a local server, the container command needs the GPU device and the model flags that the coding clients expect.
+With Podman, the GPU flag is `--device nvidia.com/gpu=all` where the upstream Docker command uses `--gpus all`; the remaining flags and mounts are unchanged.
+
+[source,bash]
+----
+export VLLM_API_KEY="$(openssl rand -hex 32)"
+podman run --rm --name vllm \
+  --device nvidia.com/gpu=all \
+  --ipc=host \
+  -p 8000:8000 \
+  -v "$HOME/.cache/huggingface:/root/.cache/huggingface" \
+  -e VLLM_API_KEY \
+  docker.io/vllm/vllm-openai:latest \
+  --model Qwen/Qwen3-8B \
+  --served-model-name qwen3-8b \
+  --max-model-len 32768 \
+  --enable-auto-tool-choice \
+  --tool-call-parser hermes \
+  --reasoning-parser qwen3 \
+  --default-chat-template-kwargs '{"enable_thinking":false}' \
+  --gpu-memory-utilization 0.97 \
+  --enforce-eager
+----
+
+The reasoning flags matter for Claude Code.
+`--reasoning-parser qwen3` matches the Qwen3 family and splits a thinking block out of the completion.
+`--default-chat-template-kwargs '{"enable_thinking":false}'` keeps the model from emitting a thinking block on the agentic turns Claude Code drives.
+The two flags were verified together; with a different parser and thinking on, Claude Code's plan mode looped and wrote reasoning text into the plan.
+The 32,768-token window is sized for Claude Code auto mode, whose client-side classifier asks for about 2,112 output tokens on top of a large client-owned prompt.
+
+The gateway route follows the client API.
+Point Codex at `/v1/responses`, Claude Code at `/v1/messages`, and OpenCode and pi at `/v1/chat/completions`.
+When vLLM exposes the matching API, keep the path native.
+When vLLM serves only Chat Completions, add the translation filters for the client API, and use the example that injects `VLLM_API_KEY` toward the backend.
+The native Claude configuration also declares a `/v1/chat/completions` route that forwards without body translation, so one listener can serve Claude Code, OpenCode, and pi together.
+
+== Build prerequisites
+
+The first AI request and basic routing work on the standard Praxis AI {ai-version} image.
+The standard image builds the `full` feature set, which currently contains `standard`.
+Native Chat Completions routing and the Anthropic Messages translation filter are part of that build.
+
+The Codex routes and the managed Responses stack are experimental.
+The `openai-responses` group adds `openai_responses_request`, `openai_responses_proxy`, `openai_stream_events`, `openai_responses_to_chat_completions`, `openai_client_tool_compat`, and the document, web search, and file search filters.
+The response store adds `openai_responses_store` and `openai_responses_rehydrate` through `store-sqlite`, `store-postgres`, or `store-all`.
+The standard published image leaves these filters out and rejects them at startup.
+
+Use the {ai-experimental-image} image, which builds `full,openai-all,store-all`, or a source build that names the features:
+
+[source,bash]
+----
+cargo build -p praxis-ai-proxy --no-default-features \
+  --features standard,openai-all,store-sqlite
+----
+
+The client authentication in the examples uses the `basic_auth` filter.
+That filter is an experimental opt-in behind `basic-auth-filter`, outside the `full`, `openai-all`, and `store-all` groups, so a source build that runs those examples must name it too.
+A configuration that names a filter the binary was built without fails at startup.
+The stock image rejects the experimental Responses filters for the same reason.
+
+Gateway behavior on this page comes from the Praxis AI image, not from the standalone Praxis image.
+
+== OpenAI-backed differences
+
+A managed OpenAI provider changes which harness needs translation and which one passes through.
+Codex speaks Responses, which OpenAI serves natively, so a Responses route can forward without protocol conversion.
+OpenCode and pi speak Chat Completions, which OpenAI also serves natively.
+Claude Code speaks Messages, so an OpenAI Chat Completions backend needs the Messages-to-Chat translation on the request and on the streamed response.
+
+Model names are backend names, not harness names.
+The tested Codex configuration selected the client's `gpt-5.5` tool catalog but rewrote the inference model to the vLLM served name, and the client guide warns that a served name must match exactly.
+Against OpenAI, set the harness to a model that the provider serves; an alias baked into the client does not select a backend model.
+
+Tool support follows the mode.
+Native forwarding leaves tool execution and semantics to the upstream, while translation covers only the documented mapping and refuses what it cannot represent.
+The Messages-to-Chat translator, for example, rejects document blocks and server-tool definitions, and it degrades thinking and prompt-caching markers only when the configuration lists them in `allow_lossy_features`.
+Codex client tools are lowered and restored on the native vLLM path; a translated path has to represent the same calls in Chat Completions.
+
+Streaming boundaries differ for the same reason.
+A translated route needs the server-sent event adapter, and finite and streaming paths need separate evidence.
+xref:./streaming-errors.adoc[Streaming, errors, and cancellation] covers the client-side event shapes and the failure behavior.
+xref:../reference/api-paths.adoc[API path compatibility matrix] holds the per-path matrix, and xref:./choose-api-path.adoc[Choose your API path] explains how to read its statuses.
+
+== Check with your harness
+
+A harness is a real client with its own tool loop, so a successful edit is better evidence than a single `curl` request.
+Run one small edit against the gateway and confirm both the client-visible result and the gateway log.
+The client configuration stays in the harness's own files; the examples in `examples/configs/` and the upstream coding client guide cover the per-client setup.
+
+. Start the gateway with its log visible, or keep a second terminal on the gateway container; the client guide names that container `praxis-vllm`.
++
+[source,bash]
+----
+podman logs -f praxis-vllm
+----
+
+. Run one minimal edit turn.
++
+For Codex, with its provider pointed at the `/v1/responses` listener:
++
+[source,bash]
+----
+codex exec --skip-git-repo-check \
+  "Inspect this directory, create praxis-vllm-check.txt, then summarize the change."
+----
++
+Check: the client created `praxis-vllm-check.txt` and printed a summary of the change.
++
+[source,bash]
+----
+test -f praxis-vllm-check.txt
+----
+// expect: exit 0
++
+For Claude Code, start it against the `/v1/messages` route and ask for the same file edit:
++
+[source,bash]
+----
+claude --model "$VLLM_MODEL"
+----
++
+Check: the client shows a tool call that writes `praxis-vllm-check.txt`, and the file exists after you accept the edit.
++
+For OpenCode, the headless form emits one JSON event per line:
++
+[source,bash]
+----
+opencode run --model "praxis/$VLLM_MODEL" --format json -- "Summarize README.md" < /dev/null
+----
++
+Check: the output contains `step_start`, at least one `text` event, and `step_finish`.
++
+For pi, the headless JSON form reports a failed turn in the stop reason, not in the exit code:
++
+[source,bash]
+----
+pi --print --mode json --offline --no-session --model "praxis/$VLLM_MODEL" -- "Summarize README.md" < /dev/null
+----
++
+Check: the final `message_end` event does not carry `stopReason: "error"`.
+
+. Read the gateway log for the request.
++
+Check: the access log shows the request, and `user_agent.original` names the client that sent it.
++
+Codex 0.162 and newer send provider requests from a long-lived `app-server` daemon, so a stale daemon can keep an old credential after you re-export it.
+A user agent that carries two Codex versions, one for the TUI and one for the daemon, identifies that case.
+A `401` from Praxis means the client credential is wrong; a `401` from vLLM means `VLLM_API_KEY` does not match the key the server was started with.
+
+== Next steps
+
+* xref:./choose-api-path.adoc[Choose your API path] matches a client protocol and backend to native forwarding or translation.
+* xref:./first-request.adoc[Send your first AI request] proves the gateway path with one finite request.
+* xref:./streaming-errors.adoc[Streaming, errors, and cancellation] explains the event and failure behavior of a streamed turn.
+* xref:./troubleshoot.adoc[Troubleshoot your request path] traces a failing harness request from the status code to the log or metric.
+* xref:../reference/api-paths.adoc[API path compatibility matrix] collects the compatibility results by client API and backend.
