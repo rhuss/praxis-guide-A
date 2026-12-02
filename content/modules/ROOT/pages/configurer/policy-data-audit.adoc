@@ -73,7 +73,7 @@
 
 The `policy` filter of the AI gateway embeds the Praxis Policy Engine (PPE) and enforces data controls in the policy document.
 It redacts sensitive fields, restricts where a request may run, and carries a decision across requests as session taint.
-It can also hold a sensitive operation for out-of-band human approval, and it records every decision it reaches.
+It can also hold a sensitive operation for out-of-band human approval, and when auditing is on, it records every decision it reaches.
 This page configures those controls, turns on auditing, and ends with a test plan to run before the gateway takes traffic.
 The AI gateway must already be running.
 xref:./policy-model.adoc[The policy model and a first policy] covers the document itself and the engine release each image carries.
@@ -237,7 +237,7 @@ config_path: /etc/praxis/policy.yaml
 body_access: read_write       # optional; default read_only
 ----
 
-. Validate the gateway configuration, as shown under persist taint.
+. Confirm the filter entry requests read-write body access.
 +
 Check: the filter entry requests read-write body access.
 +
@@ -734,7 +734,7 @@ A verdict, the ordered plugin actions, the entity called, and the stream positio
 
 . Set `destination` to `stderr` or `tracing`.
 
-. Validate the gateway configuration.
+. Confirm the policy document declares the audit logger in sink mode.
 +
 Check: the policy document declares the audit logger in sink mode.
 +
