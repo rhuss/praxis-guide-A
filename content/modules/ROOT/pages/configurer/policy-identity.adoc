@@ -14,6 +14,7 @@
 // policy:docs/content/apl/delegation.md:98-109
 // policy:docs/content/apl/delegation.md:117-129
 // policy:docs/content/apl/delegation.md:144-162
+// policy:docs/content/apl/delegation.md:168-175
 // policy:docs/content/apl/delegation.md:180-183
 // policy:docs/content/apl/delegation.md:186-206
 // policy:docs/content/apl/delegation.md:208-223
@@ -71,6 +72,7 @@
 // praxis-ai-core:docs/filters/http/security/policy.md:60
 // praxis-ai-core:docs/filters/http/security/policy.md:68
 // praxis-ai-core:docs/filters/http/security/policy.md:98-100
+// praxis-ai-core:docs/filters/http/security/policy.md:107
 // praxis-ai-core:docs/filters/http/security/policy.md:109
 // praxis-ai-core:docs/operating/configuration.md:25-30
 
@@ -247,10 +249,16 @@ Names containing `:` cannot be written as attribute paths, so use the canonical 
 == Map claims the way the IdP writes them
 
 The JWT plugin infers a subject from a token's claims, and which claims and where they sit differs by IdP, so the mapping is configuration rather than something to patch a crate for.
-Name one of the five shipped presets, `standard`, `keycloak`, `auth0`, `cognito`, or `ibmverify`.
+Name one of the five shipped presets in the JWT plugin's `config:` block, `standard`, `keycloak`, `auth0`, `cognito`, or `ibmverify`.
+
+[source,yaml]
+----
+claim_mapper: keycloak
+----
+
 Naming no mapper resolves to `standard`, so an existing configuration is unaffected.
 
-Or write the map inline with candidate paths tried in order.
+Or write the map inline, in the same `config:` block, with candidate paths tried in order.
 
 [source,yaml]
 ----
@@ -371,6 +379,7 @@ plugins:
 It exchanges the caller's inbound token for one scoped to `audience` with the requested `permissions`, attaches it to the outbound request, and populates the delegation attributes that later rules read.
 The gateway validates token-exchange responses by default.
 A response must name an access-token or JWT `issued_token_type`, a granted scope not requested or listed in `allowed_extra_scopes` is refused, and a JWT `aud` must contain the step's audience.
+On a token exchange, the minted JWT's `sub` must match the caller, and a JWT with an unsupported `crit` header is rejected.
 A step that requests no scopes accepts the IdP's defaults, and `strict_response_validation: false` turns the checks off.
 
 The bundled `delegator/vault` plugin resolves an existing PAT or API key from Vault KV v2 instead of minting an OAuth token.
@@ -388,6 +397,10 @@ The `subject:` on a `delegate(...)` step decides the OAuth mechanism the delegat
 | `user` (default)
 | The human, on-behalf-of
 | RFC 8693 token exchange with the user's token as `subject_token`
+
+| `client`
+| The OAuth client itself
+| RFC 8693 token exchange with the client's token as `subject_token`
 
 | `caller_workload`
 | The calling agent, as itself
