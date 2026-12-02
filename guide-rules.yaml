@@ -174,6 +174,13 @@ rules:
       - 'experimental'
       - 'xref:\./route-http\.adoc'
       - 'xref:\./route-ai\.adoc'
+  - glob: content/modules/ROOT/pages/admin/index.adoc
+    require:
+      - 'experimental'
+      - 'podman'
+      - 'Kubernetes'
+      - 'xref:\./deploy-proxy\.adoc'
+      - 'xref:\./deploy-gateway\.adoc'
   - glob: content/modules/ROOT/pages/**/*.adoc
     forbid:
       - '\bdocker\s+(run|pull|network|rm|exec)\b'
