@@ -257,6 +257,12 @@ rules:
       - 'experimental'
       - 'translation'
       - 'xref:\.\./developer/choose-api-path\.adoc'
+  - glob: content/modules/ROOT/pages/reference/build-features.adoc
+    require:
+      - 'experimental'
+      - 'FIPS'
+    forbid:
+      - 'production-ready'
   - glob: content/modules/ROOT/pages/**/*.adoc
     forbid:
       - '\bdocker\s+(run|pull|network|rm|exec)\b'

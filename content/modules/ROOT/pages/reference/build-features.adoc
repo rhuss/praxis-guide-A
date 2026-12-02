@@ -1,4 +1,284 @@
 = Build features and defaults
-:guide-no-sources:
 
-// STUB
+// Sources:
+// praxis:Cargo.toml:77
+// praxis:crates/server/Cargo.toml:52
+// praxis:Containerfile:41-42
+// praxis:docs/operating/build-features.md:3-6
+// praxis:docs/operating/build-features.md:8-15
+// praxis:docs/operating/build-features.md:46-54
+// praxis:docs/operating/build-features.md:56-60
+// praxis:docs/operating/build-features.md:62-69
+// praxis:docs/operating/build-features.md:78-81
+// praxis:docs/operating/build-features.md:145-177
+// praxis:docs/operating/build-features.md:179-252
+// praxis:docs/operating/build-features.md:254-274
+// praxis:docs/operating/fips.md:15-36
+// praxis:docs/operating/fips.md:57-63
+// praxis:docs/operating/fips.md:88-105
+// praxis:docs/operating/fips.md:224-234
+// praxis:docs/operating/fips.md:248-290
+// praxis-ai-core:docs/operating/build-features.md:3-6
+// praxis-ai-core:docs/operating/build-features.md:126-159
+// praxis-ai-core:docs/operating/build-features.md:196-213
+// ai:Containerfile:10-11
+// ai:Cargo.toml:122-131
+// ai:Cargo.toml:132
+// ai:server/Cargo.toml:24-29
+// ai:server/Cargo.toml:74-76
+// ai:server/Cargo.toml:103-106
+// ai:filters/Cargo.toml:17-34
+// ai:apis/Cargo.toml:109-114
+// ai:docs/features.md:78-98
+// ai:docs/features.md:100-125
+// ai:docs/developing/release.md:120-146
+// ai:docs/operations/fips.md:16-43
+// ai:docs/operations/fips.md:73-77
+// ai:docs/operations/fips.md:100-118
+// ai:docs/operations/fips.md:234-240
+// ai:docs/architecture/opentelemetry.md:3-12
+// grid:docs/fips.md:3-35
+// grid:docs/fips.md:78-97
+// grid:docs/fips.md:162-203
+
+Praxis and Praxis AI are assembled at build time from Cargo features, and every published image is one fixed feature selection (praxis:docs/operating/build-features.md:3-6, praxis-ai-core:docs/operating/build-features.md:3-6).
+This page lists the image profiles the guide uses, the features that are on by default, the experimental features behind configuration keys and filters the guide mentions, and the FIPS variants.
+The standalone Praxis {praxis-version} image and the Praxis AI {ai-version} image run different Praxis snapshots, so a feature can differ between them even when both documents use the same name; the entries below name the snapshot where they differ (praxis:docs/operating/build-features.md:145-177, praxis-ai-core:docs/operating/build-features.md:126-159).
+
+== Image profiles
+
+Each row is a published image or a documented build target, not a supported combination of the other products.
+The feature names are exact; the image tags follow the release tag patterns.
+
+[cols="3,2,4",options="header"]
+|===
+| Profile | Feature selection | Carries
+
+| `ghcr.io/praxis-proxy/praxis:{praxis-version}`
+| `praxis-proxy` defaults: `pingora`, `config-reload`, `admin-api`, `policy-builtins`
+| The Pingora backend, configuration and TLS hot reload, the admin endpoints, and the `policy` filter with every Policy builtin, the RustCrypto backend, and the experimental rate limiter (praxis:crates/server/Cargo.toml:52, praxis:docs/operating/build-features.md:8-15, 46-54).
+
+| `ghcr.io/praxis-proxy/praxis:{praxis-version}-fips`
+| `pingora`, `config-reload`, `admin-api`
+| The same proxy with no `policy` filter by default; the default FIPS build rejects a configuration that uses one at startup (praxis:docs/operating/fips.md:15-36).
+
+| `ghcr.io/praxis-proxy/ai:{ai-version}`
+| `full`, which currently contains `standard` (`aws-sigv4-filter`, `policy-engine`)
+| `aws_sigv4_sign`, the `policy` filter with the stable builtins, `basic_auth`, `peer_identity_trust`, and the iterative request router (ai:server/Cargo.toml:24-29, ai:filters/Cargo.toml:17-34, ai:Cargo.toml:122-131, ai:server/Cargo.toml:103-106, ai:apis/Cargo.toml:109-114).
+
+| `ghcr.io/praxis-proxy/ai:{ai-experimental-image}`
+| `full`, `openai-all`, `store-all`
+| The standard AI feature set plus the experimental OpenAI groups (Responses, the agentic loop, the response store, Conversations, compaction, file resolve, MCP tools) and the SQLite and PostgreSQL store backends, and no other experimental filters (ai:docs/developing/release.md:135-142).
+
+| `ghcr.io/praxis-proxy/ai:{ai-version}-fips`
+| `aws-sigv4-filter`
+| The `aws-sigv4-filter` set: AWS request signing, with the policy engine, SQLite store, compaction, MCP tools, `azure_ad`, `gcp_adc`, and MCP tool dispatch excluded (ai:docs/operations/fips.md:16-43).
+
+| AGN operator and overlay-sync FIPS images
+| `fips` feature on the operator, overlay-sync, and enrollment crates
+| System OpenSSL for TLS and certificate identity crypto on a UBI 9 minimal base; the image selects the FIPS code path and does not enable FIPS mode on the host (grid:docs/fips.md:3-35).
+|===
+
+The Praxis AI image is built with `PRAXIS_AI_FEATURES=full` by default, and the release workflow builds the `-experimental` variant with `full,openai-all,store-all` (ai:Containerfile:10-11, ai:docs/developing/release.md:120-146).
+The standalone image builds the `praxis-proxy` crate without a feature argument, so it receives the crate's default list (praxis:Containerfile:41-42).
+
+== Features on by default
+
+[cols="1,1,4,3",options="header"]
+|===
+| Feature | Default | What it enables | Carried by
+
+| `pingora`
+| on
+| The Pingora network backend: listeners, HTTP/1 and HTTP/2 framing, connection pooling, and the async runtime.
+| Both standard images; a build runs on exactly one backend, and a `--no-default-features` build names it (praxis:docs/operating/build-features.md:149, praxis-ai-core:docs/operating/build-features.md:130).
+
+| `config-reload`
+| on
+| Configuration-file and TLS-certificate hot reload through filesystem watching.
+| Both standard images (praxis:docs/operating/build-features.md:151, ai:Cargo.toml:130).
+
+| `admin-api`
+| on
+| The admin HTTP services: the management API on `admin.address` and `/healthy`, `/ready`, and `/metrics` on the metrics address.
+| Both standard images (praxis:docs/operating/build-features.md:152, ai:Cargo.toml:130).
+
+| `policy-builtins`
+| on in the standalone build
+| The `policy` filter with every Policy builtin, the RustCrypto backend, and the experimental rate limiter.
+| The standalone standard image; the Praxis AI image selects the stable builtins individually instead, so it does not carry the limiter (praxis:docs/operating/build-features.md:46-54, 154, ai:filters/Cargo.toml:17-34).
+|===
+
+The experimental rate limiter sits inside the standalone default bundle, so a default standalone build logs the experimental-features warning at startup (praxis:docs/operating/build-features.md:46-54).
+Compiling the limiter in adds no counting by itself: it runs only for a policy that declares a `kind: ratelimit/limitador` plugin and lists it under `rate_limits:`, and Praxis warns at startup and on every reload when a loaded policy does (praxis:docs/operating/build-features.md:46-54).
+
+== Policy engine
+
+The standard standalone build uses `policy-builtins`.
+A narrower build starts from `--no-default-features` and names the Policy features it wants, and it must select exactly one crypto backend, `policy-crypto-default` (RustCrypto) or `policy-crypto-fips` (system OpenSSL); the engine refuses to compile with neither or both, so `policy-engine` or `policy-jwt` alone does not build (praxis:docs/operating/build-features.md:56-60).
+
+[cols="2,3",options="header"]
+|===
+| Profile | Policy features
+
+| Standard (default) | `policy-builtins`
+| Engine only | `policy-engine,policy-crypto-default`
+| API-key identity | `policy-api-key,policy-crypto-default`
+| JWT identity | `policy-jwt,policy-crypto-default`
+| Limiter without an identity builtin | `policy-experimental-ratelimit,policy-crypto-default`
+| Limiter with JWT | `policy-experimental-ratelimit,policy-jwt,policy-crypto-default`
+|===
+
+An engine-only build registers no builtin plugin kinds; its policies can use inline rules and host-registered plugins, and a policy naming a `kind:` the build did not compile in fails to load with an error naming the kind (praxis:docs/operating/build-features.md:78-81).
+
+The Praxis AI image builds the core `policy` filter from a list of stable builtins rather than from `policy-builtins`, because the bundle also carries the experimental Limitador rate limiter and its `tonic` and `prost` dependency graph (ai:filters/Cargo.toml:17-34).
+The two images embed different policy engine versions: {praxis-ppe-version} in the standalone image and {ai-ppe-version} in the AI image, so a policy document that loads on one is not evidence that it loads on the other (praxis:Cargo.toml:77, ai:Cargo.toml:132).
+The policy pages in this guide target the AI gateway; see xref:configurer/policy-model.adoc[The policy model and a first policy].
+
+Neither FIPS image carries the policy engine by default.
+The standalone FIPS build adds it only through a named profile: `make container-fips FIPS_POLICY_PROFILE=jwt` (or `engine`, `api-key`, or `both`), and that image is tagged `<version>-fips-policy-<profile>`, apart from the published policy-free one (praxis:docs/operating/fips.md:248-290).
+The Praxis AI FIPS build rejects a configuration that names an excluded filter at startup, as it would any unknown filter (ai:docs/operations/fips.md:16-43).
+
+== OpenTelemetry
+
+`otel` is off by default and pulls in a heavy `opentelemetry` and `tonic` dependency graph; it is on only for distributed tracing (praxis:docs/operating/build-features.md:153, praxis-ai-core:docs/operating/build-features.md:134).
+Neither published image selects it: the standalone image builds the default features, and the Praxis AI `full` set does not include `otel` (praxis:Containerfile:41-42, ai:server/Cargo.toml:24-29, ai:docs/features.md:100-125).
+
+The Praxis AI `opentelemetry` feature is a separate opt-in that adds AI routing decisions to the trace Praxis core creates and exports.
+It installs no exporter and parses no OpenTelemetry environment variables; exporting, propagation, sampling, and request lifecycle tracing are configured through Praxis core (ai:docs/architecture/opentelemetry.md:3-12).
+For the exporter configuration and the source-build commands, see xref:admin/health-observability.adoc[Health, admin endpoints, and observability].
+
+== FIPS variants
+
+[cols="2,3,3",options="header"]
+|===
+| Variant | Build selection | Policy engine
+
+| Praxis FIPS | `make release-fips` or `make container-fips`, features `pingora,config-reload,admin-api`, UBI 9 base with Red Hat's toolchain and OpenSSL (praxis:docs/operating/fips.md:15-36).
+| Excluded by default; opt-in through `FIPS_POLICY_PROFILE` (praxis:docs/operating/fips.md:248-290).
+
+| Praxis AI FIPS | `make release-fips` or `make container-fips`, features `aws-sigv4-filter`, UBI 9 base with Red Hat's toolchain and OpenSSL (ai:docs/operations/fips.md:16-43).
+| Excluded; the build rejects a configuration that names it (ai:docs/operations/fips.md:16-43).
+
+| AGN operator and overlay-sync FIPS | `fips` feature, UBI 9 minimal base with the OpenSSL FIPS provider (grid:docs/fips.md:3-35).
+| The gateway documents compiled policy profiles separately and publishes no dedicated Gateway FIPS image (grid:docs/fips.md:162-203).
+|===
+
+A FIPS image is not a feature-equivalent replacement for the standard image.
+The excluded capabilities differ per product, and a configuration that names an excluded filter fails at startup rather than degrading at runtime (praxis:docs/operating/fips.md:15-36, ai:docs/operations/fips.md:16-43).
+
+FIPS mode comes from the host, not from the image.
+On a host in FIPS mode whose container runtime propagates the policy, the `-fips` image needs no flag, environment variable, or configuration; its OpenSSL reads the kernel flag and activates the validated provider itself (praxis:docs/operating/fips.md:57-63, ai:docs/operations/fips.md:73-77).
+`PRAXIS_REQUIRE_FIPS=1` is a check, not a switch: with it set, the process refuses to start unless the provider, the kernel flag, and the system crypto policy all report FIPS mode (praxis:docs/operating/fips.md:88-105, ai:docs/operations/fips.md:100-118).
+Only the FIPS build can honor the variable; the Praxis AI documentation says the standard image is refused by design (ai:docs/operations/fips.md:100-118).
+
+The FIPS claim has a module-build caveat.
+A certificate names one exact build of the OpenSSL FIPS provider, and the currently pinned UBI 9 images carry a rebuilt module that NIST lists as in validation rather than the certified build; `fips-host-check` reports that state on every run and `--require-certified` turns it into a failure (praxis:docs/operating/fips.md:224-234, ai:docs/operations/fips.md:234-240).
+xref:admin/upgrades.adoc[Upgrades and version compatibility] covers the upgrade consequences of the FIPS variants.
+
+AGN verifies its own startup prerequisites: the process's default OpenSSL library context must have `fips=yes`, a SHA-256 known-answer check must pass through that context, and `/proc/sys/crypto/fips_enabled` must report `1` (grid:docs/fips.md:78-97).
+
+== Experimental features
+
+Each feature in this table is off by default in the source tree unless the row says otherwise.
+The "Carried by" column names the published images or the source build that selects the feature.
+
+[cols="2,4,3",options="header"]
+|===
+| Feature | What it gates | Carried by
+
+| `hyper`
+| The hyper network backend, mutually exclusive with `pingora`; it is not at parity with Pingora yet (praxis:docs/operating/build-features.md:150, 186-192).
+| No published image; source build from `--no-default-features`.
+
+| `basic-auth-filter`
+| The `basic_auth` filter, with credentials in plaintext configuration; it is deprecated in favor of the policy engine (praxis:docs/operating/build-features.md:163, 193-195).
+| Every Praxis AI image; source build for the standalone proxy, or the `dev` bundle (ai:Cargo.toml:128, praxis:docs/operating/build-features.md:176).
+
+| `cloud-events-filter`
+| The `cloud_events` filter, which ships a request as a CloudEvent to an HTTP receiver with best-effort delivery (praxis:docs/operating/build-features.md:164, 196-199).
+| No published image; source build.
+
+| `upstream-binding`
+| Logical upstream binding: `bound_upstream` conditions and `cluster_source: bound_upstream` load balancers (praxis:docs/operating/build-features.md:165, 200-206).
+| Every Praxis AI image, implied by the iterative request router; source build for the standalone proxy (ai:apis/Cargo.toml:109-114).
+
+| `iterative-request-router`
+| The `iterative_request_router` filter, a bounded loop of sub-requests for provider failover and agentic loops; the AI gateway relies on it (praxis:docs/operating/build-features.md:166, 207-211).
+| Every Praxis AI image; source build for the standalone proxy (ai:apis/Cargo.toml:109-114).
+
+| `router-json-aliases`
+| Groundwork for JSON-alias body routing; a route that sets `json_aliases` is rejected at build even with the feature on (praxis:docs/operating/build-features.md:167, 212-216).
+| No published image; source build.
+
+| `slow-start`
+| Per-cluster `slow_start`; without the feature the key is rejected (praxis:docs/operating/build-features.md:168, 217-220).
+| No published image; source build.
+
+| `forward-proxy`
+| The `forward_proxy` block on an HTTP listener, the HTTP CONNECT egress surface (praxis:docs/operating/build-features.md:169, 221-225).
+| No published image; source build.
+
+| `bound-upstream-request-body`
+| The once-per-request bound-upstream request-body hook on `HttpFilter` (praxis-ai-core:docs/operating/build-features.md:151, 205-213).
+| Every Praxis AI image, implied by its dependency list; source build for the standalone proxy (ai:apis/Cargo.toml:109-114).
+
+| `chain-binding`
+| The `register_chain_binding` outbound-callout API and its authority-bound deferred credentials (praxis:docs/operating/build-features.md:171, 234-240).
+| Every Praxis AI image; source build for the standalone proxy (ai:apis/Cargo.toml:109-114).
+
+| `spiffe`
+| SPIFFE X.509-SVID mTLS peer identity and the `peer_identity_trust` filter (praxis:docs/operating/build-features.md:172, 241-246).
+| Every Praxis AI image; source build for the standalone proxy (ai:server/Cargo.toml:103-106).
+
+| `access-log-syslog`
+| The `access_log` filter's syslog sink; the `syslog` crate is kept out of the default and FIPS builds (praxis:docs/operating/build-features.md:173, 247-252).
+| No published image; source build.
+
+| `tls-health-check`
+| TLS handshakes and HTTPS active health probes, enabling `health_check.type: tls` (praxis:docs/operating/build-features.md:174).
+| No published image; source build.
+
+| `hedged-requests`
+| Racing one idempotent request across healthy endpoints; a `hedge_policy` stays parsed but inactive without it (praxis:docs/operating/build-features.md:175).
+| No published image; source build.
+
+| `policy-experimental-ratelimit`
+| The `ratelimit/limitador` plugin, outside Policy's semver guarantees (praxis:docs/operating/build-features.md:154, 161).
+| The standalone standard image through `policy-builtins`; not in the Praxis AI images (ai:filters/Cargo.toml:17-34).
+
+| `managed-websocket`
+| Local HTTP/1.1 WebSocket transport in the protocol crate; listener configuration support is planned separately (praxis-ai-core:docs/operating/build-features.md:155).
+| The AI snapshot lists it for library integration; no listener support yet.
+|===
+
+The two core snapshots disagree on `forward_proxy`.
+The standalone {praxis-version} snapshot says the CONNECT runtime is not merged, so the block is parsed and validated but accepts no CONNECT requests (praxis:docs/operating/build-features.md:169, 221-225).
+The AI image's Praxis snapshot says CONNECT requests run the filter pipeline, the destination allowlist and the private-IP guard decide the dial, and the tunnel relays raw bytes under the configured timeouts (praxis-ai-core:docs/operating/build-features.md:150, 196-204).
+Neither published image builds the feature, so the difference applies only to a source build, and the snapshot you build decides the behavior.
+
+== Features that change this guide's advice
+
+- Managed Responses, response stores, Conversations, the agentic loop, and MCP tool execution inside managed Responses need the {ai-experimental-image} image or a source build with the matching features; the first AI request and basic routing use the standard image (ai:docs/features.md:78-98, ai:docs/developing/release.md:135-142).
+  See xref:developer/tools-and-agents.adoc[Tools and agent traffic], xref:developer/conversation-state.adoc[Conversation state], xref:configurer/state-tools.adoc[State, tools, and conversations], and xref:admin/persistence.adoc[Persistence, retention, and recovery].
+- The token controls are separate opt-in features (`token-rate-limit-filter`, `token-quota-filter`, `token-ceiling-filter`) that neither the standard nor the {ai-experimental-image} image carries; they need a source build (ai:server/Cargo.toml:74-76, ai:docs/features.md:120-125).
+  See xref:configurer/controls.adoc[Controls: guardrails, limits, metering].
+- `iterative_request_router` pipelines run on every Praxis AI image, but a standalone proxy needs a source build with `iterative-request-router` (ai:apis/Cargo.toml:109-114, praxis:docs/operating/build-features.md:166).
+  See xref:configurer/state-tools.adoc[State, tools, and conversations].
+- `peer_identity_trust` runs on every Praxis AI image, but a standalone proxy needs a source build with `spiffe` (ai:server/Cargo.toml:103-106, praxis:docs/operating/build-features.md:172).
+  See xref:configurer/route-ai.adoc[Route AI requests to providers and models].
+- `basic_auth` runs on every Praxis AI image, but a standalone proxy needs a source build with `basic-auth-filter`, and upstream deprecates it in favor of the policy engine (ai:Cargo.toml:128, praxis:docs/operating/build-features.md:163, 193-195).
+  See xref:developer/authenticate.adoc[Authenticate clients and callers].
+- `slow_start` is rejected by every published image because no image selects `slow-start` (praxis:docs/operating/build-features.md:168, 217-220).
+  See xref:./configuration.adoc[Configuration quick reference].
+- The `access_log` syslog sink needs `access-log-syslog`, which no published image selects (praxis:docs/operating/build-features.md:173, 247-252).
+  See xref:./filters.adoc[Filter catalog].
+- OTLP export needs `otel`, and the AI routing spans need `opentelemetry`; neither published image selects them (praxis:docs/operating/build-features.md:153, ai:docs/architecture/opentelemetry.md:3-12).
+  See xref:admin/health-observability.adoc[Health, admin endpoints, and observability].
+
+== Related pages
+
+- xref:./configuration.adoc[Configuration quick reference] lists the configuration fields, including the ones a feature gates.
+- xref:./filters.adoc[Filter catalog] lists each filter with the build that carries it.
+- xref:admin/upgrades.adoc[Upgrades and version compatibility] covers the image variants, the release skew, and the FIPS variants.
+- xref:admin/health-observability.adoc[Health, admin endpoints, and observability] covers metrics, admin endpoints, and OTLP export.
