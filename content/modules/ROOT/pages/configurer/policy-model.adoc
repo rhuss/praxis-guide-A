@@ -1,4 +1,214 @@
 = The policy model and a first policy
-:guide-no-sources:
 
-// STUB
+// Sources:
+// praxis-ai-core:docs/filters/http/security/policy.md:6
+// praxis-ai-core:docs/filters/http/security/policy.md:34
+// praxis-ai-core:docs/filters/http/security/policy.md:36
+// praxis-ai-core:docs/filters/http/security/policy.md:50
+// praxis-ai-core:docs/filters/http/security/policy.md:52
+// praxis-ai-core:docs/filters/http/security/policy.md:62
+// praxis-ai-core:docs/filters/http/security/policy.md:74
+// praxis-ai-core:docs/filters/http/security/policy.md:98
+// praxis-ai-core:docs/filters/http/security/policy.md:100
+// praxis-ai-core:docs/filters/http/security/policy.md:107
+// praxis-ai-core:docs/filters/http/security/policy.md:114
+// praxis-ai-core:docs/filters/http/security/policy.md:119
+// praxis-ai-core:docs/filters/http/security/policy.md:120
+// praxis-ai-core:docs/security/policy-enforcement.md:12-20
+// praxis-ai-core:docs/security/policy-enforcement.md:22-26
+// praxis-ai-core:docs/security/policy-enforcement.md:127-138
+// praxis-ai-core:docs/security/policy-enforcement.md:163-168
+// praxis-ai-core:docs/operating/configuration.md:25-31
+// praxis-ai-core:docs/operating/configuration.md:35-38
+// praxis-ai-core:docs/operating/configuration.md:143
+// praxis-ai-core:docs/operating/configuration.md:158-161
+// praxis-ai-core:tests/integration/fixtures/llm-policy.yaml:45-49
+// praxis-ai-core:Cargo.toml:122-132
+// praxis:Cargo.toml:77
+// ai:docs/getting-started/quickstart.md:61-79
+// policy:docs/content/configuration.md:3-5
+// policy:docs/content/configuration.md:7-12
+// policy:docs/content/configuration.md:14-25
+// policy:docs/content/configuration.md:62
+// policy:docs/content/overview.md:25-30
+// policy:docs/content/quickstart.md:86-88
+// policy:docs/content/quickstart.md:105-108
+// policy:docs/content/apl/index.md:3-10
+// policy:docs/content/apl/index.md:30-46
+// policy:docs/content/apl/index.md:68-70
+// policy:docs/content/apl/index.md:74-87
+// policy:docs/content/apl/index.md:96-120
+// policy:docs/content/apl/apl-grammar.md:20-31
+// policy:docs/content/apl/apl-grammar.md:46-49
+// policy:docs/content/apl/apl-grammar.md:178-191
+// policy:docs/content/apl/apl-grammar.md:205-219
+// policy:docs/content/llm-routes.md:11-34
+// policy:docs/content/llm-routes.md:36-42
+// policy:docs/content/llm-routes.md:160-174
+// policy:Cargo.toml:67-68
+
+The `policy` filter embeds the Praxis Policy Engine (PPE) and runs it in process on the request path.
+The engine runs as linked Rust crates, so every decision happens inside the gateway process that carries the request.
+This page covers the AI gateway, whose build forwards the engine at Policy Engine {policy-version}.
+The standalone Praxis proxy embeds Policy Engine {praxis-ppe-version}, so the document on this page does not describe that artifact.
+The AI gateway must already be running; xref:admin/deploy-gateway.adoc[Deploy the AI gateway] covers that deployment.
+For how the filter fits the wider request path, see xref:../architecture/policy-evaluation.adoc[Policy evaluation].
+
+== Where the policy filter runs
+
+The gateway and the engine keep separate configuration documents.
+`praxis.yaml` declares listeners, upstreams, and filter chains, and its `policy` filter entry sets `config_path`.
+`policy.yaml` declares the plugins, identity sources, routes, and rules that the filter loads.
+
+A filter entry names its type with `filter:` and places that filter's fields beside it, directly under the entry and not under a `config:` wrapper.
+`config_path` is required and names the policy document.
+The filter is active only when a listener's filter chain names `policy` and the entry points at a document through `config_path`.
+
+The engine evaluates the body as the body reaches the filter.
+Order a filter that rewrites the body before `policy`, and order `policy` before `path_rewrite`, `url_rewrite`, and header-rewriting filters, so the request it authorizes is the one the client sent.
+MCP traffic needs its protocol classifier before `policy`.
+Inference authorization reads the top-level `model` and needs no classifier.
+Keep body-processing policy filters in the main pipeline, because branch chains do not run body hooks.
+
+== The shape of a policy document
+
+A policy document is one YAML document.
+It declares the plugins the process can reach, the cross-cutting wiring, and the policy that decides which of them run for a given operation.
+The document has six top-level keys, and all of them are optional.
+
+[source,yaml]
+----
+engine_settings:  # dispatch mode and runtime limits
+global:           # cross-cutting wiring, defaults, and policy
+plugins:          # the plugins available, by kind
+groups:           # reusable policy bundles routes opt into
+routes:           # policy, one entry per operation
+secrets:          # secret material: providers, and the values bound to them
+----
+
+Every key is known.
+A key the document model does not name fails the load, and a renamed key fails with its replacement named.
+If the configuration loads, every key in it does something.
+
+`routes:` is a list with one entry per operation.
+A route selects by `tool`, `resource`, `prompt`, `llm`, or `http`, and it may also carry `args`, `result`, `authorization`, `assertions`, `response`, and other keys.
+APL describes a route's enforcement pipeline through routes, phases, predicates, rules, and field pipelines.
+
+An `authorization:` block contains at least one phase, and there is no `apl:` wrapper around the document.
+APL appears in three positions: a rule in `authorization.pre_invocation:` or `authorization.post_invocation:`, a step in the same lists, and a stage in an `args:` or `result:` field pipeline.
+
+== How the engine decides
+
+For each operation, the engine resolves the caller's identity, evaluates the policy attached to that operation, and applies the resulting effects before anything reaches the backend.
+
+A route runs four phases in order: `args`, `authorization.pre_invocation`, `result`, and `authorization.post_invocation`.
+The first `deny` in any phase halts that phase and every later phase.
+
+A rule in a phase takes one of two forms.
+`require(predicate)` denies unless the predicate holds.
+`predicate: effect` runs the effect when the predicate holds.
+A predicate without an action denies, and an action without a predicate is unconditional.
+`require(P)` is equivalent to `!P`, and the predicate reads attributes resolved from the caller's identity and request context.
+A denial can carry a reason and a code that reach the caller and the audit log.
+
+An `llm:` route selects an inference call by model name, a list of names, or a glob.
+The name is matched against the entity the host reports, `meta.entity_type: llm` and `meta.entity_name: <model>`, not against `llm.model.id`.
+Its `pre_invocation` phase runs at `cmf.llm_input` before the request reaches the model.
+
+== Fail-closed defaults
+
+Missing, unlisted, and ambiguous models fail closed by default.
+`llm.require_model` and `llm.require_route` both default to true, so a request without a usable model or with a model that no `llm:` route selects is denied.
+
+A bodyless request carries no model, so it does not take the model gate.
+An authenticated bodyless request such as `GET /v1/models` runs the policy's HTTP authorization, delegation, and request assertions instead, and a matching `http:` route or the `global` rules apply.
+An inference policy with neither HTTP rules nor request assertions admits that request on identity.
+
+The MCP gate is also closed by default.
+`require_protocol_metadata` defaults to true and rejects a request that reaches the body hook without `mcp.method` metadata, because either the classifier is missing from the chain or it is ordered after `policy`.
+The flag applies to policies with MCP entity routes, and inference routes use their own gates.
+
+A misconfigured policy fails at load rather than at request time.
+The filter loads the document once at construction and rejects misconfigured policy at server startup.
+A policy that names a plugin kind the build did not compile in also fails to load.
+
+A missing key is false for presence, equality, membership, and order, and true for `!=`, `!key`, `!exists(...)`, and `not in`.
+A policy that must not pass a request it cannot see adds `!exists(...): deny`.
+
+[NOTE]
+====
+A loaded policy is not automatically an active one.
+The filter loads its document at construction, but it runs only when a listener's filter chain names `policy` and `config_path` points at the document.
+Even an active filter admits only the models that its `llm:` routes select, because `llm.require_route` defaults to true.
+`--validate` runs the startup parsing and validation path without starting the gateway, and it starts no policy plugins, so a passing check does not prove that an identity provider or session store is reachable.
+When the admin API is bound, `GET /api/pipelines` returns each listener's resolved filter pipeline, so you can confirm that the chain contains `policy`.
+====
+
+== Authorize one model route
+
+To admit one model while every other model stays denied, declare an `llm:` route for that model and a rule that requires an authenticated caller.
+The standard AI gateway build forwards the engine on by default, and the default build selects the builtin plugin set.
+
+. Add the `policy` filter to a listener's filter chain and point it at a policy document.
++
+[source,yaml]
+----
+listeners:
+  - name: ai
+    address: "127.0.0.1:8080"
+    filter_chains: [main]
+
+filter_chains:
+  - name: main
+    filters:
+      - filter: policy
+        config_path: /etc/praxis/policy.yaml
+----
+
+. Write the policy document with one route and one rule.
++
+[source,yaml]
+----
+routes:
+  - llm: gpt-4o-mini
+    authorization:
+      pre_invocation:
+        - "require(authenticated)"
+----
++
+Check: the policy document exists.
++
+[source,bash]
+----
+test -f policy.yaml
+----
+// expect: exit 0
+
+`require(authenticated)` denies unless the caller is authenticated.
+`authenticated` is one of the attributes that a verified identity contributes, and an identity plugin resolves the subject and roles before policy runs.
+The rule therefore denies a request that carries no resolved identity.
+xref:./policy-identity.adoc[Identity, trust boundaries, and delegation] covers the identity plugins.
+
+. Validate the configuration with the gateway image.
++
+Check: validation exits 0.
++
+[source,bash,subs="attributes+"]
+----
+podman run --rm --platform linux/amd64 \
+  -v "$PWD/praxis.yaml:/etc/praxis/praxis.yaml:ro" \
+  -v "$PWD/policy.yaml:/etc/praxis/policy.yaml:ro" \
+  ghcr.io/praxis-proxy/ai:{ai-version} \
+  --validate -c /etc/praxis/praxis.yaml
+----
+// expect: exit 0
+
+A request for `gpt-4o-mini` resolves the route and runs `require(authenticated)`.
+A request for any other model selects no route and is denied by `llm.require_route`.
+A request for `gpt-4o-mini` that carries no resolved identity is denied by the rule.
+
+== Read next
+
+xref:./policy-identity.adoc[Identity, trust boundaries, and delegation] adds the identity plugins that make `authenticated` true.
+xref:./policy-authorization.adoc[Authorize models, tools, and resources] covers rules for tools, resources, and prompts.
+xref:./route-ai.adoc[Route AI requests to providers and models] places the model route beside the gateway's routing filters.
