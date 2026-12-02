@@ -1,4 +1,274 @@
 = Troubleshoot your request path
-:guide-no-sources:
 
-// STUB
+// Sources:
+// praxis-ai-core:docs/features.md:124-126
+// praxis-ai-core:docs/operating/observability.md:6-18
+// praxis-ai-core:docs/operating/observability.md:96-118
+// praxis-ai-core:docs/operating/observability.md:133-154
+// praxis-ai-core:docs/operating/observability.md:231-244
+// praxis-ai-core:docs/operating/observability.md:344-352
+// praxis-ai-core:docs/operating/observability.md:455-491
+// praxis-ai-core:docs/operating/observability.md:535-539
+// praxis-ai-core:docs/operating/diagnostics.md:28-64
+// praxis-ai-core:docs/operating/diagnostics.md:69-91
+// praxis-ai-core:docs/operating/tracing.md:3-5
+// praxis-ai-core:docs/operating/tracing.md:77-95
+// praxis-ai-core:docs/filters/http/security/basic_auth.md:16
+// praxis-ai-core:docs/filters/http/security/policy.md:50-52
+// praxis-ai-core:docs/filters/http/security/policy.md:66
+// praxis-ai-core:docs/filters/http/security/policy.md:68
+// praxis-ai-core:docs/filters/http/security/policy.md:74-76
+// ai:docs/developing/openai-anthropic-compatibility.md:73-81
+// ai:docs/conformance/openresponses-translation.md:6-21
+// ai:docs/conformance/openai-responses-state-conformance.md:87
+// ai:docs/conformance/openai-responses-state-conformance.md:121
+// ai:docs/conformance/openai-responses-state-conformance.md:131-137
+// ai:docs/conformance/translation-matrix.md:87
+// ai:docs/conformance/translation-matrix.md:98-105
+// ai:docs/conformance/translation-matrix.md:140-145
+// ai:docs/conformance/translation-matrix.md:174-186
+// ai:docs/conformance/README.md:108-111
+// ai:docs/anthropic-messages.md:186-189
+// ai:docs/anthropic-messages.md:345-365
+// ai:docs/anthropic-messages.md:585-594
+// ai:docs/developing/cli-vllm-through-praxis.md:691
+// ai:docs/architecture/response-store.md:168-180
+// ai:docs/architecture/agentic-protocols.md:51
+// ai:docs/architecture/agentic-protocols.md:184-194
+// ai:docs/architecture/agentic-protocols.md:203-228
+// ai:docs/architecture/agentic-protocols.md:293-295
+// ai:docs/architecture/opentelemetry.md:3-16
+// ai:docs/architecture/opentelemetry.md:18-40
+// ai:docs/architecture/opentelemetry.md:77-82
+// ai:docs/filters/agents/openai_agentic_loop.md:18-21
+// ai:docs/filters/agents/mcp.md:20-22
+// ai:docs/filters/agents/a2a.md:10,26-34
+// ai:docs/filters/agents/openai_conversations.md:12
+// ai:docs/filters/apis/openai_responses_to_chat_completions.md:10
+// ai:docs/filters/apis/anthropic_messages_to_chat_completions.md:20
+// ai:docs/filters/control/external_metering.md:18-20
+// ai:docs/filters/control/ai_guardrails.md:8-10,18
+// ai:docs/filters/control/token_rate_limit.md:103
+// ai:docs/filters/routing/intelligent_route.md:146-154
+// ai:docs/filters/routing/intelligent_route.md:736-738
+// ai:docs/filters/routing/model_to_header.md:12
+// ai:docs/guides/providers/README.md:39-41
+// policy:docs/content/auditing.md:27-40
+// policy:docs/content/auditing.md:79-112
+
+A failed AI request can end at the gateway, inside a translation, at a provider, or in a tool call.
+This page starts from what the client received and walks to the check that separates those cases.
+It assumes a running gateway with a route your client can reach.
+xref:./first-request.adoc[Send your first AI request] proves the basic path.
+xref:./streaming-errors.adoc[Streaming, errors, and cancellation] covers stream semantics in depth.
+
+== Capture the failure first
+
+Record the status line, the error body, the request ID from the response, and the method, path, and model of the request before you retry or change configuration.
+The `request_id` filter generates or propagates a correlation ID, `X-Request-ID` by default, and echoes it in responses, so the client and the gateway log can be tied together.
+The access log records the method, path, status, cluster, upstream address, and `request_id` for each completed request.
+Record whether the request streamed and whether the client received a terminal event.
+A `200` status does not prove that a stream completed.
+
+== Read the status code
+
+[cols="1,2,3",options="header"]
+|===
+| Status | What it usually means | Next check
+
+| 400
+| The request shape, a translation, or a policy body check rejected the request.
+| Compare the body with the client dialect, then check the repeated-model, history-selector, and translation rules below.
+
+| 401, 403
+| Gateway authentication or authorization, or a provider credential or permission.
+| Decide whether an upstream was reached, then read the body shape.
+
+| 404
+| No eligible route, a model the backend does not serve, or an identifier the gateway or backend does not know.
+| Check `/api/pipelines`, the backend's model list, and the identifier's lifetime.
+
+| 429
+| A gateway budget or metering decision, or a provider rate limit.
+| Read the body and `Retry-After`, and check whether the upstream counter recorded the request.
+
+| 5xx
+| An upstream error, a translation abort, a store failure, or gateway capacity.
+| Check `praxis_errors_total\{type\}` and the upstream status class.
+|===
+
+=== 400 Bad Request
+
+A 400 usually means the gateway refused a request it would not translate or authorize, before any provider saw it.
+Check these causes in order:
+
+* A top-level `model` that occurs more than once is refused with 400 before any routing.
+* `previous_response_id` together with `conversation` returns `400 mutually_exclusive_parameters`.
+* A field the selected translation cannot represent is rejected with 400, including unsupported content block types, non-HTTPS remote images, and embedded URL credentials.
+* A lossy feature the operator did not allow is rejected rather than degraded, and the Anthropic Messages to Chat Completions translator rejects thinking, `context_management`, `cache_control`, and typed server tools by default.
+* On a policy with `llm:` routes, a JSON object that repeats a key at any depth returns 400 with violation code `llm.duplicate_key`, and the response names neither the key nor any value.
+
+Two history cases do not return 404 in this baseline.
+An unknown `previous_response_id` returns 400 where OpenAI returns 404, a gap recorded in the translation matrix.
+A malformed `conversation` value or a missing conversation record also returns 400, and an unavailable store returns 500.
+
+A request body over `llm.max_request_bytes` gets 413 before any authorization rule runs, and a body-limit rejection from the core can carry a generic JSON body instead of the client dialect.
+
+On a native Anthropic route, Praxis does not reject version-specific fields by version; the backend does, and SDK v2 sends `2026-10-21` by default, so an SDK upgrade can change what the backend rejects.
+
+=== 401 and 403
+
+Both statuses can come from the gateway or from a provider, so establish the origin before you change a key.
+On the gateway side, `basic_auth` returns 401 with `WWW-Authenticate: Basic realm="..."`, and a policy rate-limit denial can use 429, 400, 401, or 503 with its fixed text and details.
+A metering model denial returns 403 with `model not allowed for this user`, and a missing, unresolvable, or conflicting model input returns 403 with its own fixed text.
+A guardrail is another gateway gate, and it fails closed by default.
+
+On the provider side, invalid keys, permissions, quotas, models, or regions produce provider errors, so read the response body before suspecting the proxy.
+An upstream 401 or 403 means the request reached the provider, and on the Anthropic Messages to Chat Completions translation the gateway keeps the upstream status while rewriting the body into the client dialect.
+The status alone therefore does not identify the source.
+
+=== 404 Not Found
+
+A 404 has several causes, and only some of them are a missing resource.
+With `intelligent_route`, a capability with no eligible candidate returns 404, so check the exact model or tool name against the configured candidates and the current serving snapshot.
+A backend that does not serve the requested model also returns 404, and a Chat-Completions-only backend returns 404 for `/v1/messages/count_tokens`.
+A stored response ID returns 404 on `GET` before the response is stored, and an owner mismatch returns 404.
+A Conversations request for a missing owner-scoped resource returns 404.
+An MCP `Mcp-Session-Id` the broker did not issue, or one a `DELETE` ended, returns 404 on every method, and a config reload or restart invalidates outstanding IDs.
+
+=== 429 Too Many Requests
+
+Read the body and `Retry-After` before you back off.
+External metering rejects an over-budget request with 429 and the body `token budget exhausted`, before provider dispatch.
+The experimental `token_rate_limit` filter hard-denies with 429 when a reservation cannot be made.
+A policy rate-limit denial can use 429 with only `limit`, `remaining`, `retry_after_seconds`, and `window_seconds`, and a positive `retry_after_seconds` sets `Retry-After`.
+A provider rate limit is an upstream error, so it carries the provider's body and appears in `praxis_upstream_requests_total` with a `4xx` status class.
+
+=== 5xx Server Error
+
+A 5xx can be the provider's, the gateway's translation, a store's, or the gateway's own capacity.
+A provider 5xx reached an upstream, and `praxis_errors_total\{type\}` labels the cause as `upstream_unavailable`, `upstream_protocol`, or `timeout`.
+An untranslatable upstream success returns 500 before response headers, and after headers are sent the proxy aborts the body, so the client may see a connection error or an incomplete HTTP 200.
+In the agentic loop, an initial budget overflow returns 413 and a buffered provider overflow returns 502.
+A guardrail rewrite failure returns 502, and an unmappable tool-result modification fails closed with `502 guardrail_error`.
+Gateway capacity returns 503 with `Retry-After` for overload protection, and a cluster `max_connections` ceiling returns 503 with `Retry-After: 1`.
+External metering returns 503 with `metering system unavailable` when a fail-closed gate cannot obtain a verdict, and a policy rate-limit denial can also use 503.
+A request that needs stored state when no store is provisioned returns 500, and policy delegation failures return 500 with `policy.unstrippable_credential` or `policy.delegation_failed`.
+
+== Separate a gateway denial from an upstream error
+
+Three signals separate the two: whether an upstream was reached, the shape of the error body, and the identifiers in the gateway log.
+
+=== Did the request reach an upstream?
+
+`praxis_upstream_requests_total` counts requests that reached an endpoint, against the endpoint that answered.
+Requests that never reached an upstream are absent there but counted in `praxis_http_requests_total`, so the difference is the set of proxy-generated responses.
+In the access log, the `cluster` and `upstream` fields render `-` when no upstream handled the request.
+A response with an upstream address in the log and a matching endpoint series came from a backend.
+A response with `upstream` set to `-` and no endpoint series came from the gateway.
+
+=== What shape is the body?
+
+A gateway denial uses a fixed gateway body.
+A policy rate-limit denial sends fixed text per code and only `limit`, `remaining`, `retry_after_seconds`, and `window_seconds`, and it never sends the plugin's reason.
+A metering denial sends one of its stable bodies, such as `token budget exhausted` or `model not allowed for this user`.
+A local Conversations or Responses store error is an OpenAI JSON envelope with `message`, `type`, `code`, and `param`, and the last two may be null.
+
+An upstream error carries the provider's error content.
+On a passthrough route, the upstream produces the error and the gateway forwards it unchanged.
+On the Anthropic Messages to Chat Completions translation, the gateway keeps the upstream status and request ID but rewrites the envelope into the client dialect.
+The Responses to Chat Completions translation preserves the HTTP status while normalizing the body, and that body is lossy: `type` and `code` are always the same string, and the provider's `param`, `type`, and extra fields are discarded.
+Read a provider message as provider output, not as gateway text.
+
+=== Which identifiers match?
+
+The request ID in the response header matches the `request_id` field in the access log, so use it to find the one record for the request.
+The access log also names the cluster and upstream address that answered, which the provider's error body does not.
+For a deeper look, the admin API can raise log levels temporarily through `/api/log-level`, and the overlay expires on its own.
+
+== Streaming and tool failures
+
+=== The stream ends without a terminal event
+
+A stream that ends without its terminal event is incomplete even when the status is 200 and every frame parsed.
+On the Anthropic Messages to Chat Completions translation, terminal events are emitted only from the `[DONE]` branch.
+When the upstream stream ends without `[DONE]`, the translation sends no `message_delta` and no `message_stop`, and it reports the truncated response as success.
+
+=== A mid-stream error arrives after 200
+
+A failure can arrive inside an event frame after the response headers.
+The Anthropic Messages to Chat Completions translation discards a `data: {"error":{...}}` chunk that arrives after a 200, so the client sees a short clean completion for a failed generation.
+The Responses to Chat Completions translation surfaces a mid-stream failure as `response.failed` and empties `output`, and it never emits the spec's top-level `error` event.
+The OpenResponses conformance suite runs against the `openai_responses_to_chat_completions` translation filter, never against native Responses passthrough, and 10 of its 17 templates are out of scope.
+An untranslatable upstream success after headers are sent aborts the body, leaving a connection error or an incomplete HTTP 200.
+xref:./streaming-errors.adoc[Streaming, errors, and cancellation] has the event shapes and the cancellation rules.
+
+=== The agentic loop stops at its iteration limit
+
+The agentic loop returns 508 Loop Detected when `max_infer_iters` is reached.
+The field accepts 1 to 100 and defaults to 10, and it bounds inference loop iterations.
+
+=== An MCP session fails
+
+In the current profile, `tools/call` returns JSON-RPC error `-32601` unless `backend_sessions` is configured.
+With backend sessions, a well-formed `Mcp-Session-Id` the broker did not issue, or one a `DELETE` ended, returns HTTP 404 on every method, and a malformed ID returns 400.
+A `DELETE` that would end a session still holding backend sessions created with other credentials answers 409 and leaves the session usable.
+When every backend mapping is in use, a call for a new pair fails with `session_capacity`, and a call waiting on a handshake when the ID ends fails with `session_closed`.
+
+=== An A2A task route misses
+
+A2A task routing keeps task and context ownership in an in-process store with TTL expiry.
+Non-terminal tasks default to 3600 seconds, and terminal tasks default to 300 seconds.
+A lookup miss does not fail the request, because `on_lookup_miss` accepts only `continue`, so a follow-up after the TTL expires continues without a task route.
+An invalid A2A body is continued, rejected with 400, or answered with a JSON-RPC error, depending on `on_invalid`.
+
+== Signals to check
+
+=== Access log and request ID
+
+The access log writes one structured record per completed request, with `method`, `path`, `status`, `cluster`, `upstream`, and `request_id` among its default fields.
+By default the record goes through the `tracing` subscriber with the process logs.
+Treat the access log as operational visibility, not as an audit-grade system of record.
+
+=== Admin health and metrics
+
+The admin API and the health and metrics listener are separate.
+`admin.address` serves the `/api/*` management API, and `admin.metrics_address` serves `/healthy`, `/ready`, and `/metrics`.
+Both need the `admin-api` build feature, and neither has authentication.
+The admin API is loopback-only unless `insecure_options.allow_public_admin` is set.
+
+`/api/stats` reports the version, uptime, listener activity, and upstream health.
+`/api/pipelines` lists the resolved live pipelines, including branches, and accepts `?listener=NAME` to inspect one listener.
+`/ready` returns 503 while the replica is initializing, draining, or stopped, and its body names the phase.
+
+On `/metrics`, start with these series:
+
+* `praxis_http_requests_total\{status_class,route,cluster\}` for the request outcome at the gateway.
+* `praxis_errors_total\{type\}` for the failing layer, from `filter_reject` through the `upstream_*` causes.
+* `praxis_upstream_requests_total\{cluster,endpoint,status_class\}` for requests that reached a backend.
+* `praxis_overload_rejects_total` and `praxis_cluster_overload_rejects_total` for capacity shedding.
+
+Per-filter hook timing is opt-in with `metrics.filter_duration: true`, and the resulting `praxis_filter_duration_seconds` histogram names the filter and phase.
+
+=== OpenTelemetry when built
+
+The core exports HTTP spans only when built with the `otel` feature, and without it Praxis creates no OpenTelemetry spans while `trace_context` still propagates headers.
+Core server spans record the request path and `User-Agent`, and Praxis never records request or response bodies, Authorization or cookie headers.
+The AI proxy's `opentelemetry` feature is off by default and adds `routing.select`, `provider.route`, and `token_rate_limit` spans.
+Those spans carry routing identity, cluster, model, and decision fields, not request or response bodies, prompts, or credentials.
+
+=== Policy audit events
+
+Policy decision and effect records are off until configured.
+The engine emits one decision record per invocation at its return points, so an allow, a deny, and a modify each produce one record, and a request denied before the pipeline because no route resolved still produces one.
+The reference `audit-logger` sink writes to `stderr` or `tracing`, and the reference `ocsf-audit` sink exports to `stderr`, `stdout`, an append-only file, or `tracing`.
+xref:../architecture/policy-evaluation.adoc[Policy evaluation] gives the order in which identity, authorization, delegation, data controls, and audit run.
+
+== Where to go next
+
+xref:../admin/diagnose.adoc[Diagnose a failing gateway] is the administrator's layer-by-layer path for the same symptoms.
+xref:./authenticate.adoc[Authenticate clients and callers] separates the caller credential, the provider credential, and identity headers.
+xref:./streaming-errors.adoc[Streaming, errors, and cancellation] covers stream events, error frames, and cancellation.
+xref:./tools-and-agents.adoc[Tools and agent traffic] covers MCP sessions, A2A task ownership, and the identifiers a client keeps between turns.
+xref:./coding-harnesses.adoc[Coding harnesses] covers the failure modes that appear when a coding client drives the gateway.
+xref:../architecture/policy-evaluation.adoc[Policy evaluation] explains the decision order behind a policy denial.

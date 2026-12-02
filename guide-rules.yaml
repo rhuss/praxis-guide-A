@@ -100,6 +100,10 @@ rules:
       - 'GPU'
       - 'xref:\./choose-api-path\.adoc'
       - 'experimental'
+  - glob: content/modules/ROOT/pages/developer/troubleshoot.adoc
+    require:
+      - 'xref:\.\./admin/diagnose\.adoc'
+      - 'xref:\.\./architecture/policy-evaluation\.adoc'
   - glob: content/modules/ROOT/pages/**/*.adoc
     forbid:
       - '\bdocker\s+(run|pull|network|rm|exec)\b'
