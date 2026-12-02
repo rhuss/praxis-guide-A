@@ -3,19 +3,19 @@
 // Sources:
 // ai:docs/getting-started/quickstart.md:100-108
 // ai:docs/getting-started/quickstart.md:112-115
-// ai:docs/anthropic-messages.md:350-351
+// ai:docs/anthropic-messages.md:350-352
 // ai:docs/anthropic-messages.md:356-366
 // ai:docs/anthropic-messages.md:372-381
+// ai:docs/anthropic-messages.md:411-413
 // ai:docs/anthropic-messages.md:417-421
 // ai:docs/anthropic-messages.md:472-476
-// ai:docs/filters/providers/credential_inject.md:5-7
-// ai:docs/filters/providers/credential_inject.md:26-30
+// ai:docs/filters/providers/credential_inject.md:6-10
+// ai:docs/filters/providers/credential_inject.md:20-21
 // ai:docs/filters/providers/callout_credentials.md:6-12
 // ai:docs/filters/control/identity_header_guard.md:6-10
 // ai:docs/operations/README.md:50-58
 // ai:docs/guides/routing.md:64-72
 // ai:docs/guides/token-usage.md:3-5
-// praxis-ai-core:docs/filters/http/security/policy.md:6
 // praxis-ai-core:docs/filters/http/security/policy.md:20-24
 // praxis-ai-core:docs/filters/http/security/policy.md:38-42
 // praxis-ai-core:docs/filters/http/security/policy.md:44-46
@@ -24,7 +24,7 @@
 // praxis-ai-core:docs/filters/http/security/basic_auth.md:12-16
 // policy:docs/content/assertions.md:28-39
 
-A request through the gateway can carry three different credentials, and each answers a different question.
+A request through the gateway can carry three credential layers, and each answers a different question.
 The caller credential proves the client to the gateway.
 The provider credential lets the gateway reach an upstream.
 Identity headers describe the user, agent, or workload that the request belongs to.
@@ -49,7 +49,7 @@ The filter keeps token values out of metadata, traces, and error bodies.
 
 A fourth kind, the callout credential, is separate from the main provider credential.
 `callout_credentials` captures per-user secrets from ingress headers into slots that outbound callouts consume.
-It does not authenticate the inference request and does not replace the provider credential the upstream sees.
+It does not replace the provider credential the upstream sees, and the filter cannot tell a client-set header value from a gateway-set one.
 
 === Identity headers
 
@@ -79,13 +79,13 @@ The route and its filters decide between three patterns.
 | `policy` with `identity/jwt` or `identity/api-key`, or `basic_auth`
 |===
 
-A native passthrough route forwards the caller's `Authorization` header to the provider and holds no credentials of its own.
-When the gateway owns the upstream credential, the Anthropic chain removes both credential forms before injection, because a Chat Completions backend cannot tell an Anthropic key from its own token.
-The Chat Completions to Messages route removes `authorization` and `x-api-key` and has `credential_inject` add the provider key.
+A native passthrough route forwards the caller's credential header to the provider and holds no credentials of its own.
+When the gateway owns the upstream credential on the Anthropic passthrough route, the chain removes `authorization` as well, so an SDK v2 caller's Bearer key cannot also reach Anthropic and authenticate as the caller.
+The Chat Completions to Messages translation removes both `authorization` and `x-api-key`, because a Chat Completions backend cannot tell an Anthropic key from its own token, and has `credential_inject` add the provider key.
 
 The `policy` filter authenticates callers with `identity/jwt` for verified JWTs, including OIDC tokens and SPIFFE JWT-SVIDs, or `identity/api-key` for opaque keys.
 `basic_auth` is the older gateway authentication filter: it extracts the `Authorization: Basic` header, validates it against its credential source, and returns 401 with `WWW-Authenticate: Basic realm="..."` on failure.
-It is deprecated in favor of the policy engine's authentication, and it is experimental and intended for development and testing.
+It is deprecated in favor of the Praxis Policy Engine's authentication, and it is experimental and intended for development and testing.
 
 == Identity headers and their trust boundary
 
@@ -138,13 +138,13 @@ A gateway denial happens before the request reaches a provider:
 * `basic_auth` returns 401 with `WWW-Authenticate: Basic realm="..."` when the caller credential fails.
 * A policy rate limit denial ends the request with its declared status, one of 429, 400, 401, or 503, with fixed text per code and only the `limit`, `remaining`, `retry_after_seconds`, and `window_seconds` details.
 * With no eligible route candidate left, the request gets 404.
-* The metering filter can reject with 429 before provider dispatch when the metering service reports no remaining balance.
+* The metering filter can reject with 429 when the metering service reports no remaining balance.
 
 An upstream rejection comes back from the provider.
 An HTTP error with the provider's error body, for example 401 for a bad key, still means the gateway reached the provider, so check the key, model access, and quota.
 For 401 and 403, distinguish gateway authentication, inference credentials, tool credentials, and provider permissions.
 
-Read the status line, the error body, and the gateway log for the request.
+Read the status line and the error body, and keep the request ID so the gateway's log can be matched.
 xref:developer/troubleshoot.adoc[Troubleshoot your request path] traces the failure from each signal to the matching check.
 
 == Related pages
