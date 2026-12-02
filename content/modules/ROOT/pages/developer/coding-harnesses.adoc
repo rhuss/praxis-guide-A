@@ -24,7 +24,7 @@
 // ai:docs/conformance/coding-harness-compatibility.md:47-59
 // ai:docs/developing/vllm-qualification.md:3-16
 // ai:docs/features.md:80-92
-// ai:docs/features.md:102-105
+// ai:docs/features.md:102-106
 // ai:docs/features.md:120-125
 // ai:server/Cargo.toml:24-84
 // ai:docs/getting-started/choose-client-and-provider.md:15-27
@@ -125,9 +125,9 @@ The matrix does not report OpenCode or pi results, and OpenShell deployment rema
 | Supported with limitations
 |===
 
-The verified Codex capabilities exercised a client-owned tool loop: Codex sent a grammar-based patch, Praxis carried the patch output back, and the client ran a shell verifier.
+The verified Codex edit scenarios exercised a client-owned tool loop: Codex sent a grammar-based patch, Praxis carried the patch output back, and the client ran a shell verifier.
 Both edit routes wrote the exact expected file, and the hosted web search case cited an exact returned source URL.
-The verified Claude Code capabilities ran under the deterministic permission modes; the translated WebSearch row is limited because the model can omit the call or finish without a usable answer.
+The verified Claude Code edit scenarios ran under the deterministic permission modes; the translated WebSearch row is limited because the model can omit the call or finish without a usable answer.
 
 Everything outside that table stays open.
 Neither client has validated finishing a task after compaction.
@@ -142,7 +142,7 @@ The GPU suite and the client acceptance lanes publish `qualification.json` with 
 == The vLLM path and the GPU prerequisite
 
 The verified self-hosted path serves inference with vLLM, an OpenAI-compatible server that needs a GPU.
-The gateway itself does not need a GPU; the GPU requirement belongs to vLLM.
+The GPU requirement belongs to vLLM.
 The upstream run used an NVIDIA A10G.
 The client guide offers two ways to get a vLLM server: an on-demand GPU endpoint that provisions a temporary GPU and publishes a URL, or a local server on a GPU you already have.
 
@@ -158,7 +158,7 @@ podman run --rm --name vllm \
   -p 8000:8000 \
   -v "$HOME/.cache/huggingface:/root/.cache/huggingface" \
   -e VLLM_API_KEY \
-  docker.io/vllm/vllm-openai:latest \
+  docker.io/vllm/vllm-openai:v0.32.0 \
   --model Qwen/Qwen3-8B \
   --served-model-name qwen3-8b \
   --max-model-len 32768 \
@@ -198,10 +198,10 @@ Use the {ai-experimental-image} image, which builds `full,openai-all,store-all`,
 [source,bash]
 ----
 cargo build -p praxis-ai-proxy --no-default-features \
-  --features standard,openai-all,store-sqlite
+  --features standard,openai-all,store-sqlite,basic-auth-filter
 ----
 
-The client authentication in the examples uses the `basic_auth` filter.
+The Claude Code, OpenCode, pi, and all-in-one examples use the `basic_auth` filter for client authentication; the Codex examples forward the client Bearer credential.
 That filter is an experimental opt-in behind `basic-auth-filter`, outside the `full`, `openai-all`, and `store-all` groups, so a source build that runs those examples must name it too.
 A configuration that names a filter the binary was built without fails at startup.
 The stock image rejects the experimental Responses filters for the same reason.
@@ -216,7 +216,7 @@ OpenCode and pi speak Chat Completions, which OpenAI also serves natively.
 Claude Code speaks Messages, so an OpenAI Chat Completions backend needs the Messages-to-Chat translation on the request and on the streamed response.
 
 Model names are backend names, not harness names.
-The tested Codex configuration selected the client's `gpt-5.5` tool catalog but rewrote the inference model to the vLLM served name, and the client guide warns that a served name must match exactly.
+The tested Codex configuration selected the client's `gpt-5.5` tool catalog but rewrote the inference model to `Qwen/Qwen3-8B`, which the server exposes as `qwen3-8b`, and the client guide warns that a served name must match exactly.
 Against OpenAI, set the harness to a model that the provider serves; an alias baked into the client does not select a backend model.
 
 Tool support follows the mode.
@@ -233,7 +233,9 @@ xref:../reference/api-paths.adoc[API path compatibility matrix] holds the per-pa
 
 A harness is a real client with its own tool loop, so a successful edit is better evidence than a single `curl` request.
 Run one small edit against the gateway and confirm both the client-visible result and the gateway log.
-The client configuration stays in the harness's own files; the examples in `examples/configs/` and the upstream coding client guide cover the per-client setup.
+The client configuration stays in the harness's own configuration or environment; the examples in `examples/configs/` and the upstream coding client guide cover the per-client setup.
+
+Export the served model name and the gateway credential the client uses.
 
 . Start the gateway with its log visible, or keep a second terminal on the gateway container; the client guide names that container `praxis-vllm`.
 +
@@ -242,7 +244,16 @@ The client configuration stays in the harness's own files; the examples in `exam
 podman logs -f praxis-vllm
 ----
 
-. Run one minimal edit turn.
+. Export the served model name and the gateway credential the client uses.
++
+[source,bash]
+----
+export VLLM_MODEL='qwen3-8b'
+----
++
+The gateway credential variables come from the client guide.
+
+. Run one minimal turn.
 +
 For Codex, with its provider pointed at the `/v1/responses` listener:
 +
@@ -269,12 +280,19 @@ claude --model "$VLLM_MODEL"
 +
 Check: the client shows a tool call that writes `praxis-vllm-check.txt`, and the file exists after you accept the edit.
 +
+[source,bash]
+----
+test -f praxis-vllm-check.txt
+----
+// expect: exit 0
+
 For OpenCode, the headless form emits one JSON event per line:
 +
 [source,bash]
 ----
 opencode run --model "praxis/$VLLM_MODEL" --format json -- "Summarize README.md" < /dev/null
 ----
+// expect: contains "step_start" and contains "step_finish"
 +
 Check: the output contains `step_start`, at least one `text` event, and `step_finish`.
 +
@@ -284,16 +302,24 @@ For pi, the headless JSON form reports a failed turn in the stop reason, not in 
 ----
 pi --print --mode json --offline --no-session --model "praxis/$VLLM_MODEL" -- "Summarize README.md" < /dev/null
 ----
+// expect: not-contains '"stopReason":"error"'
 +
 Check: the final `message_end` event does not carry `stopReason: "error"`.
 
 . Read the gateway log for the request.
 +
-Check: the access log shows the request, and `user_agent.original` names the client that sent it.
+[source,bash]
+----
+podman logs praxis-vllm | tail -n 50
+----
+// expect: contains "user_agent"
++
+Check: the access log shows the request, and the user agent field identifies the client.
 +
 Codex 0.162 and newer send provider requests from a long-lived `app-server` daemon, so a stale daemon can keep an old credential after you re-export it.
 A user agent that carries two Codex versions, one for the TUI and one for the daemon, identifies that case.
-A `401` from Praxis means the client credential is wrong; a `401` from vLLM means `VLLM_API_KEY` does not match the key the server was started with.
+A `401` from Praxis means the client credential is wrong; on the standalone native Codex setup, a `401` from vLLM means `VLLM_API_KEY` does not match the key the server was started with.
+On an all-in-one listener with a prefixed `basic_auth`, a stripped credential that no `credential_injection` replaces also produces a vLLM `401`, even with a correct `VLLM_API_KEY`.
 
 == Next steps
 
