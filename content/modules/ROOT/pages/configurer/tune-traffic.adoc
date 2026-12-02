@@ -451,7 +451,7 @@ Check: validation exits 0.
 +
 [source,bash]
 ----
-praxis-ai --validate -c praxis.yaml
+praxis-ai --validate -c praxis-ai.yaml
 ----
 // expect: exit 0
 +

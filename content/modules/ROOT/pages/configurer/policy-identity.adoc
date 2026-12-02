@@ -519,10 +519,10 @@ Check: validation exits 0.
 [source,bash,subs="attributes+"]
 ----
 podman run --rm --platform linux/amd64 \
-  -v "$PWD/praxis.yaml:/etc/praxis/praxis.yaml:ro" \
+  -v "$PWD/praxis-ai.yaml:/etc/praxis/praxis-ai.yaml:ro" \
   -v "$PWD/policy.yaml:/etc/praxis/policy.yaml:ro" \
   ghcr.io/praxis-proxy/ai:{ai-version} \
-  --validate -c /etc/praxis/praxis.yaml
+  --validate -c /etc/praxis/praxis-ai.yaml
 ----
 // expect: exit 0
 +

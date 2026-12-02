@@ -138,7 +138,7 @@ The status alone therefore does not identify the source.
 
 A 404 has several causes, and only some of them are a missing resource.
 With `intelligent_route`, a capability with no eligible candidate returns 404, so check the exact model or tool name against the configured candidates and the current serving snapshot.
-A backend that does not serve the requested model also returns 404, and a Chat-Completions-only backend returns 404 for `/v1/messages/count_tokens`.
+A backend that does not serve the requested model also returns 404, and a Chat Completions-only backend returns 404 for `/v1/messages/count_tokens`.
 A stored response ID returns 404 on `GET` before the response is stored, and an owner mismatch returns 404.
 A Conversations request for a missing owner-scoped resource returns 404.
 An MCP `Mcp-Session-Id` the broker did not issue, or one a `DELETE` ended, returns 404 on every method, and a config reload or restart invalidates outstanding IDs.

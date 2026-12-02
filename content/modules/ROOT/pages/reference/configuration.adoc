@@ -24,6 +24,11 @@
 // praxis-ai-core:docs/operating/configuration.md:240-266
 // praxis:docs/operating/configuration.md:299-346
 // praxis-ai-core:docs/operating/configuration.md:268-322
+// praxis-ai-core:docs/operating/configuration.md:306-314
+// praxis:docs/operating/capacity-planning.md:81
+// praxis:crates/protocol/src/http/pingora/handler/mod.rs:157-158
+// praxis:crates/protocol/src/http/pingora/handler/with_body.rs:212-224
+// praxis:crates/protocol/src/tcp/groups.rs:92-96,109-116
 // praxis:docs/operating/configuration.md:348-415
 // praxis-ai-core:docs/operating/configuration.md:328-360
 // praxis:docs/operating/configuration.md:437-501
@@ -73,7 +78,7 @@ A TCP listener that routes via `upstream` or `cluster` may omit `filter_chains`.
 | `tls` | Optional TLS block for the listener.
 | `upstream` | TCP only. A static upstream address; exactly one of `upstream` or `cluster`.
 | `cluster` | TCP only. A load-balanced cluster name; exactly one of `upstream` or `cluster`.
-| `max_connections` | Concurrency cap; the snapshots define it differently, see below.
+| `max_connections` | Concurrency cap: concurrent requests on an HTTP listener and concurrent connections on a TCP listener; see below.
 | `downstream_read_timeout_ms` | How long the proxy waits for downstream body data.
 | `downstream_keepalive_timeout_ms` | Idle HTTP/1.x keep-alive timeout, 1 to 3600000 ms, applied in whole seconds and rounded up.
 | `tcp_session_timeout_ms` | TCP hard deadline after which active connections are terminated, regardless of activity.
@@ -81,9 +86,8 @@ A TCP listener that routes via `upstream` or `cluster` may omit `filter_chains`.
 |===
 
 The default configuration binds to `127.0.0.1:8080`.
-The two snapshots define `max_connections` differently.
-The AI gateway snapshot caps concurrent requests on an HTTP listener and concurrent connections on a TCP listener, and TCP listeners with the same upstream, cluster, and timeouts share one limit.
-The standalone {praxis-version} snapshot caps concurrent connections per listener, and each listener has an independent limit.
+`max_connections` caps concurrent requests on an HTTP listener and concurrent connections on a TCP listener.
+Each HTTP listener has its own cap, and TCP listeners with the same upstream, cluster, and timeouts share one cap (`praxis-ai-core:docs/operating/configuration.md:306-314`, `praxis:docs/operating/capacity-planning.md:81`, `praxis:crates/protocol/src/http/pingora/handler/mod.rs:157-158`, `praxis:crates/protocol/src/http/pingora/handler/with_body.rs:212-224`, `praxis:crates/protocol/src/tcp/groups.rs:92-96,109-116`).
 
 == Filter chains and filters
 

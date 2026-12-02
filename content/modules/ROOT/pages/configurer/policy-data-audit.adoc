@@ -164,10 +164,10 @@ Check: validation exits 0.
 [source,bash,subs="attributes+"]
 ----
 podman run --rm --platform linux/amd64 \
-  -v "$PWD/praxis.yaml:/etc/praxis/praxis.yaml:ro" \
+  -v "$PWD/praxis-ai.yaml:/etc/praxis/praxis-ai.yaml:ro" \
   -v "$PWD/policy.yaml:/etc/praxis/policy.yaml:ro" \
   ghcr.io/praxis-proxy/ai:{ai-version} \
-  --validate -c /etc/praxis/praxis.yaml
+  --validate -c /etc/praxis/praxis-ai.yaml
 ----
 // expect: exit 0
 
@@ -243,7 +243,7 @@ Check: the filter entry requests read-write body access.
 +
 [source,bash]
 ----
-grep -q 'body_access: read_write' praxis.yaml
+grep -q 'body_access: read_write' praxis-ai.yaml
 ----
 // expect: exit 0
 
@@ -317,7 +317,7 @@ The router load-balances across the healthy EU backends.
 
 | `custom`
 | backend must carry every label
-| equality, like a Kubernetes `nodeSelector`
+| equality, like a label selector
 
 | `on_empty`
 | what to do when nothing is eligible

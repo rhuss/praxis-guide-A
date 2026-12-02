@@ -62,7 +62,7 @@ A build without it leaves the filter out entirely.
 Being compiled in does not make the filter run.
 The standard Praxis build includes the policy engine and its builtin plugins, and the filter becomes active only when a listener's filter chain names `policy` and the entry points at a policy document through `config_path`.
 The proxy and the engine keep separate configuration documents.
-`praxis.yaml` declares listeners, upstreams, and filter chains, and its `policy` entry sets `config_path`.
+`praxis-ai.yaml` declares listeners, upstreams, and filter chains, and its `policy` entry sets `config_path`.
 `policy.yaml` declares the plugins, identity sources, routes, and rules that the filter loads.
 
 A policy document is loaded once when the filter is constructed.

@@ -140,7 +140,7 @@ How the engine runs inside the proxy process is in xref:../architecture/policy-e
 == Screen content with guardrails
 
 `ai_guardrails` calls an external AI guardrail provider, which decides whether content is passed, blocked, or redacted.
-It is registered as a security filter.
+It is registered as a security filter, and the standard image carries it; the walkthrough below builds a source binary because it runs the debug executable.
 A guarded pipeline must run `ai_operation` before it, because the operation match selects the protocol-specific extractor for request and response bodies.
 Guardrails never classifies arbitrary JSON itself.
 Supported extraction covers Chat Completions, selected OpenAI Responses operations, and selected Anthropic Messages text.

@@ -60,7 +60,7 @@ For how the filter fits the wider request path, see xref:../architecture/policy-
 == Where the policy filter runs
 
 The gateway and the engine keep separate configuration documents.
-`praxis.yaml` declares listeners, upstreams, and filter chains, and its `policy` filter entry sets `config_path`.
+`praxis-ai.yaml` declares listeners, upstreams, and filter chains, and its `policy` filter entry sets `config_path`.
 `policy.yaml` declares the plugins, identity sources, routes, and rules that the filter loads.
 
 A filter entry names its type with `filter:` and places that filter's fields beside it, directly under the entry and not under a `config:` wrapper.
@@ -173,7 +173,7 @@ Check: the gateway configuration names the policy filter.
 +
 [source,bash]
 ----
-grep -q 'filter: policy' praxis.yaml
+grep -q 'filter: policy' praxis-ai.yaml
 ----
 // expect: exit 0
 
@@ -208,10 +208,10 @@ Check: validation exits 0.
 [source,bash,subs="attributes+"]
 ----
 podman run --rm --platform linux/amd64 \
-  -v "$PWD/praxis.yaml:/etc/praxis/praxis.yaml:ro" \
+  -v "$PWD/praxis-ai.yaml:/etc/praxis/praxis-ai.yaml:ro" \
   -v "$PWD/policy.yaml:/etc/praxis/policy.yaml:ro" \
   ghcr.io/praxis-proxy/ai:{ai-version} \
-  --validate -c /etc/praxis/praxis.yaml
+  --validate -c /etc/praxis/praxis-ai.yaml
 ----
 // expect: exit 0
 
