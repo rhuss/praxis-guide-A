@@ -231,6 +231,10 @@ rules:
       - 'rollback'
       - '\[WARNING\]'
       - 'xref:\./deploy-gateway\.adoc'
+  - glob: content/modules/ROOT/pages/admin/diagnose.adoc
+    require:
+      - 'xref:\.\./developer/troubleshoot\.adoc'
+      - 'xref:\./health-observability\.adoc'
   - glob: content/modules/ROOT/pages/admin/multi-region.adoc
     require:
       - 'technical preview'
