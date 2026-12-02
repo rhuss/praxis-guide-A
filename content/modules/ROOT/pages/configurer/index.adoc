@@ -4,6 +4,7 @@
 // ai:README.md:9-13
 // ai:README.md:41-58
 // ai:README.md:96-99
+// ai:docs/filters/providers/credential_inject.md:6,10
 // ai:docs/features.md:17-27
 // ai:docs/features.md:29-33
 // ai:docs/features.md:78-83
@@ -13,6 +14,7 @@
 // praxis-ai-core:docs/operating/configuration.md:3-6
 // praxis-ai-core:docs/operating/configuration.md:8-20
 // praxis-ai-core:docs/operating/configuration.md:54-60
+// praxis:README.md:11
 // praxis-ai-core:docs/filters/http/security/policy.md:6
 // praxis-ai-core:docs/filters/http/security/policy.md:34
 // praxis-ai-core:docs/filters/http/security/policy.md:36
@@ -25,11 +27,11 @@ The gateway then classifies traffic, selects backends, translates protocols, and
 
 Praxis AI is an AI gateway built on Praxis, a Rust framework for building proxy servers.
 Praxis supplies the proxy runtime, listeners, TLS, load balancing, and filter framework, and Praxis AI packages the AI-specific filters and server on top of it.
-Because both products use the same runtime and filter model, the gateway behaves like the proxy, with AI filters placed in the same pipeline.
+Because both products use the same runtime project and filter model, the gateway behaves like the proxy, with AI filters placed in the same pipeline.
 
 The AI filters classify requests by provider format, model, streaming mode, and tool composition, and they select backends by API format, model, or MCP tool name.
 They rewrite model names and translate provider APIs, including Anthropic Messages and OpenAI Responses clients served from Chat Completions-compatible backends.
-The `policy` filter embeds the Praxis Policy Engine in the same process and runs it on the request path, so identity and authorization need no sidecar or network hop.
+The `policy` filter embeds the Praxis Policy Engine in the same process and runs it on the request path, so identity and authorization decisions need no sidecar or network hop.
 
 A configuration is one YAML file.
 It declares listeners, filter chains, and filters, and the gateway rebuilds its pipelines from that file when the file changes.
@@ -51,7 +53,7 @@ The platform administrator owns deployment, TLS, scaling, and the lifecycle of a
 * xref:./configuration-model.adoc[The configuration model] covers the YAML file in practice, validation before applying it, and what reloads.
 * xref:./route-http.adoc[Route HTTP traffic with the proxy] builds a router, load balancer, static response, and header rules for several backends.
 * xref:./route-ai.adoc[Route AI requests to providers and models] selects provider backends by API format, model, or MCP tool name, rewrites model names, and checks fallback.
-* xref:./credentials.adoc[Provider credentials and secrets] shows how credential injection keeps secrets out of the request path.
+* xref:./credentials.adoc[Provider credentials and secrets] shows how credential injection replaces caller credentials with a provider secret at the gateway, so clients never hold the provider credential.
 * xref:./state-tools.adoc[State, tools, and conversations] enables response stores, Conversations, the agentic loop, MCP, and A2A.
 * xref:./controls.adoc[Controls: guardrails, limits, metering] applies content guardrails, token ceilings, token rate limits, identity header protection, and external metering.
 * xref:./policy-model.adoc[The policy model and a first policy] explains the policy document and writes a first rule that authorizes one model route.
