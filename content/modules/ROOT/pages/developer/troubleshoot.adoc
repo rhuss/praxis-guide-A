@@ -64,7 +64,7 @@
 A failed AI request can end at the gateway, inside a translation, at a provider, or in a tool call.
 This page starts from what the client received and walks to the check that separates those cases.
 It assumes a running gateway with a route your client can reach.
-Some checks apply only to the experimental build: managed Responses, stores, Conversations, and the agentic loop need the `{ai-experimental-image}` image or a source build with `openai-all` and a store backend; the `token_rate_limit` filter needs a source build with `token-rate-limit-filter`.
+Some checks apply only to the experimental build: managed Responses, stores, Conversations, and the agentic loop need the `{ai-experimental-image}` image or a source build with `openai-all` and, for stored state, a store backend; the `token_rate_limit` filter needs a source build with `token-rate-limit-filter`.
 xref:./first-request.adoc[Send your first AI request] proves the basic path.
 xref:./streaming-errors.adoc[Streaming, errors, and cancellation] covers stream semantics in depth.
 
