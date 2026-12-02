@@ -252,6 +252,11 @@ rules:
     require:
       - 'xref:\.\./configurer/filter-catalog\.adoc'
       - 'experimental'
+  - glob: content/modules/ROOT/pages/reference/api-paths.adoc
+    require:
+      - 'experimental'
+      - 'translation'
+      - 'xref:\.\./developer/choose-api-path\.adoc'
   - glob: content/modules/ROOT/pages/**/*.adoc
     forbid:
       - '\bdocker\s+(run|pull|network|rm|exec)\b'

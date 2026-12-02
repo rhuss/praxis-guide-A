@@ -1,4 +1,249 @@
 = API path compatibility matrix
-:guide-no-sources:
 
-// STUB
+// Sources:
+// ai:docs/conformance/translation-matrix.md:6-7
+// ai:docs/conformance/translation-matrix.md:9-28
+// ai:docs/conformance/translation-matrix.md:35
+// ai:docs/conformance/translation-matrix.md:48-75
+// ai:docs/conformance/translation-matrix.md:99-115
+// ai:docs/conformance/translation-matrix.md:119-152
+// ai:docs/conformance/translation-matrix.md:154-187
+// ai:docs/conformance/translation-matrix.md:189-222
+// ai:docs/conformance/translation-matrix.md:224-257
+// ai:docs/conformance/translation-matrix.md:259-293
+// ai:docs/conformance/translation-matrix.md:295-303
+// ai:docs/conformance/openresponses-translation.md:6-8
+// ai:docs/conformance/openresponses-translation.md:12-21
+// ai:docs/conformance/openai-responses-state-conformance.md:3-9
+// ai:docs/conformance/openai-responses-state-conformance.md:23-30
+// ai:docs/conformance/openai-responses-state-conformance.md:84-97
+// ai:docs/conformance/openai-responses-state-conformance.md:120-127
+// ai:docs/conformance/openai-responses-state-conformance.md:131-137
+// ai:docs/anthropic-messages.md:3-12
+// ai:docs/anthropic-messages.md:86-95
+// ai:docs/anthropic-messages.md:532-535
+// ai:docs/anthropic-messages.md:541-589
+// ai:docs/anthropic-messages.md:343-366
+// ai:docs/features.md:29-33
+// ai:docs/features.md:65-71
+// ai:docs/features.md:78-98
+// ai:docs/features.md:100-118
+// ai:docs/features.md:120-125
+// ai:docs/developing/release.md:135-142
+// ai:docs/developing/release.md:237-251
+// ai:docs/architecture/agentic-protocols.md:27-31
+// ai:docs/architecture/agentic-protocols.md:81-104
+// ai:docs/architecture/agentic-protocols.md:106-125
+// ai:docs/architecture/agentic-protocols.md:129-136
+// ai:docs/architecture/agentic-protocols.md:186-194
+// ai:docs/architecture/agentic-protocols.md:257-311
+// ai:filters/src/register.rs:151-160
+// ai:filters/src/register.rs:347-371
+// ai:filters/src/register.rs:398-408
+
+This page records how Praxis AI carries each API path it accepts and what each path supports for streaming, tools, and state.
+It is the reference behind the decision in xref:../developer/choose-api-path.adoc[Choose your API path].
+The status values come from the generated conformance material at the pinned {ai-version} source.
+
+== Native forwarding and translation
+
+A model API reaches a backend in one of two modes, and the mode decides who owns the semantics.
+
+[cols="1,3,3",options="header"]
+|===
+| Mode | What the gateway does | Who owns the semantics
+
+| Native forwarding
+| Passes the request and response bytes to the backend without protocol conversion.
+| The backend.
+
+| Translation
+| Converts the request and response between two documented wire shapes.
+| The adapter implements only the documented mapping, and the finite and streamed paths are separate rows in the matrix.
+|===
+
+The gateway classifies and routes MCP and A2A traffic rather than translating a model API dialect.
+
+== How a cell reads
+
+The translation matrix grades each mapped feature with one status.
+
+[cols="1,3",options="header"]
+|===
+| Status | Meaning
+
+| `native` | Praxis implements the operation locally and owns the payload.
+| `passthrough` | Forwarded to the backend unchanged; backend semantics apply.
+| `translated` | Converted with no semantic loss.
+| `lossy` | Converted, with something approximated; the surface section says what.
+| `rejected` | Explicit dialect-shaped error at the proxy edge.
+| `gap` | Known defect: accepted and then silently ignored or silently wrong.
+| `n/a` | The client API has no such concept.
+|===
+
+`gap` is not a support level, because a `gap` cell means the request is accepted and the stated behavior does not happen.
+A cell takes the status of the feature's main path; `gap` wins when any accepted input is silently wrong, and `lossy` wins when any accepted input loses information.
+
+== The API paths
+
+[cols="2,3,3,3,3,2",options="header"]
+|===
+| API path | Mode | Streaming | Tools and methods | State | Image
+
+| OpenAI Responses
+| Native forwarding, plus translation to Chat Completions.
+| Native: Responses SSE composed across agentic rounds; translation `translated`, with a mid-stream upstream failure `lossy`.
+| Managed agentic loop dispatches MCP, web search, and file search locally; translation client function tools and tool choice `translated` and provider-hosted tools `lossy`.
+| Managed pipeline only: `store` defaults to true, and `previous_response_id` and `conversation` rehydrate from the Praxis store; translation `gap`.
+| Standard for forwarding; `{ai-experimental-image}` for managed state, local tool dispatch, and translation.
+
+| OpenAI Chat Completions
+| Native passthrough, plus translation to Vertex AI Gemini, Azure AI, and Bedrock Converse, and a registered translation to Anthropic Messages with no feature rows.
+| Native `passthrough`; Gemini and Bedrock `translated`; Azure `passthrough`.
+| Native `passthrough`; client function tools `lossy` to Gemini and Bedrock and `passthrough` to Azure; provider-hosted tools `rejected` to Gemini and Bedrock and `passthrough` to Azure.
+| `n/a` on every surface; the client API has no server-side state continuation.
+| Standard.
+
+| Anthropic Messages
+| Native passthrough, plus translation to Chat Completions.
+| Native `passthrough`; translation `lossy`, with stream termination and mid-stream failure `gap`.
+| Native `passthrough`; translation: client function tools `translated`, provider-hosted tools `rejected`, and the MCP connector refused unless the selected cluster's `application_provider` is `anthropic`.
+| `n/a`; the client API has no such concept.
+| Standard.
+
+| Model Context Protocol (MCP)
+| Classified and routed; with a `servers` key the filter also brokers a static tool catalog.
+| SSE replies in broker handshakes are parsed by the shared conforming parser.
+| The broker answers `initialize`, aggregates `tools/list` across servers, and routes `tools/call` by catalog entry.
+| Broker session state: with `backend_sessions`, each gateway session and server pair maps to a backend session in an in-memory map.
+| Standard; MCP tool execution inside managed Responses needs `{ai-experimental-image}`.
+
+| Agent-to-Agent (A2A)
+| Classified and routed by task; no translation.
+| The SSE scanner extracts task routes incrementally from streaming methods.
+| Eleven known A2A methods in five families, with a streaming flag per method.
+| Optional task-ownership routing keeps an in-process task-to-cluster map with TTL expiry.
+| Standard.
+|===
+
+== Translation surfaces
+
+Translation support is per filter: the Anthropic Messages surface uses `anthropic_messages_to_chat_completions` for finite bodies and `anthropic_messages_to_chat_completions_stream` for SSE, so streaming needs the second filter in the chain.
+
+[cols="2,3,3,3,4",options="header"]
+|===
+| Surface | Streaming | Client function tools | State continuation | Other partial cells
+
+| Anthropic Messages to Chat Completions
+| `lossy`; `stream_options.include_usage` is force-set true, and `stream_options` without `stream: true` is rejected 400.
+| `translated` for client function tools, tool choice, and parallel calls; provider-hosted tools and the MCP connector `rejected`.
+| `n/a`.
+| Stream termination and mid-stream failure `gap`; token usage `gap`; system instructions, multi-turn history, structured output, and reasoning `lossy`; document input and request-side thinking or cache controls `rejected`.
+
+| OpenAI Responses to Chat Completions
+| `translated` and terminates correctly; a mid-stream upstream failure is `lossy`.
+| Client function tools, tool choice, and parallel calls `translated`; provider-hosted tools `lossy`.
+| `gap`; stored output items outside a fixed set are skipped without an error, and an unknown `previous_response_id` returns 400 where OpenAI returns 404.
+| Audio input `rejected`; logprobs and token usage `lossy`; image and document input `translated`.
+
+| Chat Completions to Vertex AI Gemini
+| `translated`; `[DONE]` is synthesized proxy-side on a clean finish only.
+| Client function tools `lossy`; tool choice `translated`; parallel calls and provider-hosted tools `rejected`.
+| `n/a`.
+| Structured output `gap` because `strict` is accepted and ignored; image input and sampling parameters `lossy`.
+
+| Chat Completions to Azure AI Chat Completions
+| `passthrough`; the response mode is chosen from the upstream Content-Type, not the request `stream` flag.
+| `passthrough`.
+| `n/a`.
+| Content-filter and safety metadata are `gap`; structured output support depends on the configured `api_version`.
+
+| Chat Completions to AWS Bedrock Converse
+| `translated`; `[DONE]` is appended only on a clean end of stream.
+| Client function tools and tool choice `lossy`; parallel calls and provider-hosted tools `rejected`.
+| `n/a`.
+| Multi-turn history, prompt-cache accounting, and reasoning content `gap`; image and document input and structured output `rejected`.
+
+| Chat Completions to Anthropic Messages
+| A streaming companion filter is registered.
+| No feature-by-feature rows; the translator emits only text, image, and tool blocks.
+| No rows.
+| Registered but outside the matrix's feature rows; omission is not a claim that the adapter is unsupported.
+|===
+
+The matrix covers only the translation surfaces listed in its sections, so it is not an exhaustive inventory of registered adapters.
+OpenAI Chat Completions to Anthropic Messages, including its streaming companion, and Anthropic Messages to Vertex Anthropic are registered but have no feature-by-feature rows here, and the Vertex Anthropic path needs the experimental `vertex-anthropic-filter` build.
+The OpenResponses suite runs against the Responses to Chat Completions translation filter only, never against native Responses passthrough.
+At this baseline, 7 of the 7 in-scope templates pass and 10 of the 17 suite templates are out of scope.
+
+== Anthropic API versions
+
+Anthropic API version `2026-10-21` rejects requests that `2023-06-01` accepts: `temperature`, `top_p`, and `top_k` even at default values, `document` content blocks in assistant messages, and non-empty `citations` on user `text` blocks.
+Praxis does not reject these fields by version; each route either forwards the caller's or operator's version and lets the backend validate, or ends the Anthropic contract.
+
+* Native passthrough sends the caller's version, and `default_version` applies only when the caller sends none.
+* Messages to Chat Completions removes the `anthropic-version` header.
+* Chat Completions to Messages sends the operator's `api_version`, default `2023-06-01`, and ignores caller headers.
+
+== Native surfaces
+
+[cols="2,1,1,4",options="header"]
+|===
+| Surface | Operations | Status | Note
+
+| OpenAI Conversations | 8 | `native` | All eight operations are local, and Praxis owns the payload.
+| OpenAI Responses | 1 | `native` | `POST /v1/responses` is a transform with an owned contract.
+| OpenAI Responses | 3 | `passthrough` | `GET /v1/responses/\{id}`, `DELETE`, and `GET .../input_items` are classified passthrough but served locally when `openai_responses_store` is in the chain.
+| OpenAI Chat Completions | 6 | `passthrough` | Recognized with no owned contract and outside conformance scope, with no capability claim.
+| Anthropic Messages | 8 | `passthrough` | Create-message is inspected; `count_tokens` and the six batch operations pass through with their bodies untouched, and there is no conformance gate.
+|===
+
+== Managed Responses state
+
+The state behavior belongs to the managed pipeline: the rehydrate, response store, and agentic-loop filter set.
+A minimal passthrough chain without those filters forwards every field to the backend and claims none of this behavior.
+
+* `store` defaults to true and controls whether a completed response is persisted so that later `previous_response_id` and `GET` requests resolve.
+* `previous_response_id` is looked up in the Praxis store; the stored response must have status `"completed"` or the request is rejected with 400, and the field is stripped from the upstream body and restored in the response.
+* `conversation` is used only when no `previous_response_id` is present; a malformed value or a missing record returns 400, and an unavailable store returns 500.
+* `previous_response_id` together with `conversation` returns 400 `mutually_exclusive_parameters`.
+* `background: true`, a non-null `prompt`, and a non-empty `previous_input_messages` are rejected with 400 on the managed path.
+* The store serves `GET /v1/responses/\{id}`, the stored event replay, `GET .../input_items`, and `DELETE` locally, and `POST .../cancel` goes to the backend.
+
+On the translation surface, server-side state continuation is `gap`, so hosted-tool history can be lost across a continuation.
+
+== MCP and A2A notes
+
+* The agentic filters are always compiled, with no feature flag, and use read-only body access with a configurable `max_body_bytes`.
+* The MCP broker's handshake runs through a generated outbound chain, so each server cluster must be declared in top-level `clusters:`.
+* No `rmcp` service is kept between exchanges, so an idle backend session holds no task and no standalone `GET` stream.
+* The backend session map is in memory per filter instance, capped by `max_sessions`, and expired after `idle_timeout_ms`.
+* A2A task routes are captured from JSON response bodies at end of stream and from SSE events incrementally.
+* Non-terminal A2A task states default to a 3600s TTL, and terminal states default to 300s.
+
+== Image profiles
+
+The standard Praxis AI {ai-version} image selects the `full` feature set, which currently contains `standard`.
+The {ai-experimental-image} image is the same Containerfile built with `full,openai-all,store-all`, which adds the experimental OpenAI groups and the SQLite and PostgreSQL store backends but no other experimental filters.
+
+[cols="3,2,2",options="header"]
+|===
+| Capability | Standard image | Experimental image
+
+| Native forwarding and routing for Responses, Chat Completions, and Anthropic Messages | Yes | Yes
+| Anthropic Messages, Gemini, Azure, and Bedrock translation | Yes | Yes
+| Responses translation to Chat Completions | No | Yes
+| MCP and A2A classification, brokering, and routing | Yes | Yes
+| Managed Responses state, stores, and Conversations | No | Yes
+| Agentic loop and MCP tool execution inside managed Responses | No | Yes
+|===
+
+The Responses filters that the matrix names, including `openai_responses_to_chat_completions`, are gated on `openai-responses`, and the agentic loop needs `openai-agentic-loop` in addition, so selecting `experimental` alone enables neither.
+The Anthropic Messages, Vertex Gemini, Azure AI, and Bedrock Converse translation filters are registered without a feature gate, and the Bedrock filter is gated on `aws-sigv4-filter`, which is part of `standard`.
+A configuration that names a filter the binary was built without fails at startup with an unknown filter type error.
+
+== Next steps
+
+xref:../developer/choose-api-path.adoc[] uses these facts to pick a path for a client and a backend.
+xref:./build-features.adoc[] lists the feature groups and build defaults.
+xref:./configuration.adoc[] points to the configuration fields for the filters named here.
