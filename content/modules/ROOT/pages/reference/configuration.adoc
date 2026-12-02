@@ -54,7 +54,7 @@ For a first configuration on a running container, see xref:../overview/first-run
 | `runtime` | Optional. Thread pool and logging tuning.
 | `shutdown_timeout_secs` | Optional. Shutdown budget, default 30 seconds.
 | `shutdown_drain_delay_secs` | Optional. Readiness-first drain delay, default 0. Present in the AI gateway source; the standalone {praxis-version} source does not list it.
-| `insecure_options` | Optional. Development and test overrides, default `false`.
+| `insecure_options` | Optional. Development and test overrides; each flag defaults to `false`.
 |===
 
 An HTTP listener needs at least one filter chain.
@@ -138,7 +138,8 @@ The admin API must bind to a loopback address unless `insecure_options.allow_pub
 The health and metrics listener has no loopback check, so bind it to a specific interface and limit access with network controls.
 `admin.verbose: true` adds per-cluster detail to `/ready` and defaults to `false`.
 The snapshots differ on readiness.
-The AI gateway has `admin.readiness`, defaulting to `serving` (HTTP 200 even when an upstream cluster is degraded), with `upstreams` returning 503 when any checked cluster has zero healthy endpoints.
+The AI gateway has `admin.readiness`, defaulting to `serving`, which returns HTTP 200 once the replica is serving even when an upstream cluster is degraded.
+`upstreams` returns 503 when any checked cluster has zero healthy endpoints.
 The standalone {praxis-version} source documents `/ready` as returning 503 when any cluster has zero healthy endpoints, without a `readiness` setting.
 
 == Private upstreams
@@ -176,6 +177,7 @@ praxis --validate --config praxis.yaml
 
 `--dump` (`-T`) runs the same validation and then writes the parsed configuration to stdout as YAML, with defaults applied and top-level listener chains resolved.
 The two flags are mutually exclusive.
+It exits `0` on success or non-zero with the error on stderr, as with `--validate`.
 
 === Reload
 
@@ -213,7 +215,7 @@ Rejected on reload, with nothing changed:
 - A change to `insecure_options.allow_private_upstreams` while TCP listeners exist or a bound listener has an enabled `forward_proxy` block
 
 Stateful filters reset on reload: rate limiters see a brief burst window and circuit breakers a closed circuit.
-Key-value store entries, unchanged sticky-session bindings, and the unhealthy flag of unchanged clusters survive.
+Key-value store entries, sticky-session bindings for a cluster whose `max_entries`, `ttl`, and eviction policy did not change, and the unhealthy flag for a cluster whose `health_check` did not change survive.
 For the full reload workflow on a running container, see xref:admin/config-lifecycle.adoc[Configuration lifecycle].
 
 == Related pages
