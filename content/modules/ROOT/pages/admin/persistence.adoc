@@ -33,6 +33,8 @@
 // ai:apis/src/openai/responses/store/filter.rs:1331-1338
 // ai:apis/src/openai/responses/store/filter.rs:1649-1652
 // praxis-ai-core:docs/operating/health-checking.md:252-260
+// praxis-ai-core:docs/operating/configuration.md:133-146
+// ai:server/src/default.yaml:11-14
 
 The response store gives OpenAI Responses API responses durable persistence in PostgreSQL or a file-backed SQLite database, so retrieval, deletion, and input-item pagination survive proxy restarts (`ai:docs/architecture/response-store.md:3-4`).
 Conversation item rows live in the same store family, and the store also keeps the owner-scoped SSE replay event log (`ai:docs/architecture/response-store.md:32-36`, `ai:docs/architecture/response-store.md:155-190`).
@@ -93,7 +95,13 @@ By default, the PostgreSQL address checks reject DNS hostnames, localhost, loopb
 Use these steps to put the store on storage that survives a restart.
 The example uses SQLite for a local lab; a PostgreSQL deployment uses the same fields with `backend: postgres`.
 The YAML below is a filter fragment: add it to the listener chain from xref:../configurer/state-tools.adoc[State, tools, and conversations], keep that page's inference backend, and save the combined file as `persistence.yaml` in the current directory.
-The combined file also needs `admin.metrics_address: 127.0.0.1:9901`, because the readiness checks below read that listener.
+The combined file also needs an admin block that binds the health listener, because the readiness checks below read it (`ai:server/src/default.yaml:11-14`, `praxis-ai-core:docs/operating/configuration.md:133-146`).
+
+[source,yaml]
+----
+admin:
+  metrics_address: "127.0.0.1:9901"
+----
 
 . Use the `{ai-experimental-image}` image or a source build with a store backend (`ai:docs/features.md:115-118`).
 . Set `database_url` in the store filter to a writable state directory, and mount a volume there in a container (`ai:docs/architecture/response-store.md:77-82`).
@@ -147,7 +155,6 @@ podman exec praxis-ai-persistence wget -qO- http://127.0.0.1:9901/ready
 +
 Startup provisioning creates and validates the table set before the service becomes ready (`ai:docs/operations/store/schema-migration.md:20-23`).
 Without active health checks, `/ready` returns `{"status":"ok"}` (`praxis-ai-core:docs/operating/health-checking.md:252-260`).
-If the first check fails immediately after start, wait a few seconds and run it again.
 . Send a stored request and keep the `id` from the response.
 +
 Check: the response carries an ID.
@@ -243,7 +250,6 @@ Policy changes take effect when the pipeline reloads (`ai:docs/architecture/resp
 What must be backed up is the database that holds the store's responses, conversations, conversation items, event log, and approvals (`ai:docs/architecture/response-store.md:373-375`).
 The schema migration procedure requires a backup of the old database if its contents may still be needed for audit or manual recovery (`ai:docs/operations/store/schema-migration.md:15-16`).
 A conversation-table upgrade requires a backup of the tables after traffic stops (`ai:docs/architecture/response-store.md:304-307`).
-For SQLite, back up with SQLite's backup facilities, because copying an active database file alone can miss committed changes still in its WAL (`ai:docs/architecture/response-store.md:224-226`).
 Long-lived readers can delay checkpoints and grow the WAL, so monitor disk usage and transaction duration (`ai:docs/architecture/response-store.md:226-228`).
 The pinned sources document no PostgreSQL backup command or schedule, so this page gives none.
 
@@ -258,7 +264,7 @@ Back up with SQLite's backup facilities instead (`ai:docs/architecture/response-
 Current releases require schema version 5 and refuse to start against an older store (`ai:docs/operations/store/schema-migration.md:3-4`).
 Upgrades are recreate-only: Praxis does not migrate a store in place, and it fails closed rather than stamping a newer version on an old schema (`ai:docs/operations/store/schema-migration.md:4-5`).
 Version 5 adds the owner-scoped SSE replay event-log table to the version 4 layout.
-Version 4 followed v0.4.1's version 3 and changed the conversation-item layout, so older tables cannot be reused (`ai:docs/operations/store/schema-migration.md:7-10`).
+Version 4 followed the earlier version 3 layout and changed the conversation-item layout, so older tables cannot be reused (`ai:docs/operations/store/schema-migration.md:7-10`).
 Response and conversation state is disposable by design (`ai:docs/operations/store/schema-migration.md:12`).
 The documented restore is a fresh database, not an in-place migration (`ai:docs/operations/store/schema-migration.md:12-23`).
 
@@ -268,19 +274,20 @@ The documented restore is a fresh database, not an in-place migration (`ai:docs/
 +
 If the existing database is dedicated to Praxis AI, you may instead drop and recreate it after the backup is verified.
 . Update `database_url` if the replacement uses a new location.
-. Start the proxy.
+. Restart the proxy container so it opens the restored database.
 +
 Check: the service becomes ready, which means startup provisioning created and validated the complete schema-v5 table set, including the replay event-log table.
 +
 [source,bash]
 ----
-podman exec praxis-ai wget -qO- http://127.0.0.1:9901/ready
+podman restart praxis-ai-persistence
+podman exec praxis-ai-persistence wget -qO- http://127.0.0.1:9901/ready
 ----
 // expect: contains '"status":"ok"'
 
 [NOTE]
 ====
-Do not edit only the schema-version row to make a newer binary accept an older schema, and do not reuse v0.4.1 tables (`ai:docs/operations/store/schema-migration.md:25-27`).
+Do not edit only the schema-version row to make a newer binary accept an older schema, and do not reuse tables from that earlier layout (`ai:docs/operations/store/schema-migration.md:25-27`).
 The policy is the same for a standalone `openai_responses_store`, a standalone `openai_conversations`, and a deployment where both share one backend (`ai:docs/operations/store/schema-migration.md:29-32`).
 If a PostgreSQL database also holds unrelated data, create a new database for Praxis AI instead of dropping the shared one (`ai:docs/operations/store/schema-migration.md:31-32`).
 The legacy item-position repair is not an upgrade path to schema v5 (`ai:docs/operations/store/schema-migration.md:34-36`).
