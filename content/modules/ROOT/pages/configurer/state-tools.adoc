@@ -125,7 +125,7 @@ This page configures that lab-only pipeline and makes no claim beyond it.
 
 The response store gives Responses API responses durable persistence, so retrieval with `GET`, deletion with `DELETE`, and input-item pagination survive proxy restarts.
 A request is persistable when it is a POST in the Responses format with the store enabled.
-The listings below are filter fragments.
+The YAML listings below are filter fragments.
 Add them to one listener chain in your gateway configuration, with a listener and a native inference backend, and save the file as `state-tools.yaml` for the validation and start commands.
 The request checks later in this section need a native `/v1/responses` backend that serves `<backend-model>` and returns complete Responses objects; a Chat-only backend needs a different adapter chain.
 
@@ -149,7 +149,7 @@ mkdir /tmp/praxis-managed-lab
 ----
 +
 The `single_tenant` mode deliberately shares one owner and is not user isolation.
-`openai_tool_parse` classifies tool declarations and results ahead of the store and the agentic filters.
+`openai_tool_parse` classifies tool definitions and `tool_choice` ahead of the store and the agentic filters.
 . Add the store filter with its backend, connection URL, and both tables.
 +
 [source,yaml]
@@ -184,7 +184,7 @@ podman run --rm --platform linux/amd64 \
 +
 [source,bash,subs="attributes+"]
 ----
-podman run -d --name praxis-ai --platform linux/amd64 \
+podman run -d --name praxis-ai-state-tools --platform linux/amd64 \
   -p 127.0.0.1:8080:8080 \
   -v "$PWD/state-tools.yaml:/etc/praxis/state-tools.yaml:ro" \
   -v /tmp/praxis-managed-lab:/tmp/praxis-managed-lab \
@@ -196,7 +196,7 @@ Check: the gateway container is running.
 +
 [source,bash]
 ----
-podman inspect --format '{{.State.Running}}' praxis-ai
+podman inspect --format '{{.State.Running}}' praxis-ai-state-tools
 ----
 // expect: contains "true"
 
@@ -345,7 +345,7 @@ With a `servers` catalog it aggregates tool catalogs from several backend MCP se
 clusters:
   - name: weather-mcp
     endpoints:
-      - "127.0.0.1:8001"
+      - "127.0.0.1:3001"
 ----
 . Add the filter with its public path and static catalog.
 +
@@ -449,7 +449,7 @@ The filter reads bodies with `BodyMode::StreamBuffer` and a configurable `max_bo
 | MCP broker (`mcp`)
 | In-memory session map in one filter instance
 | No
-| `max_body_bytes`; `max_sessions`; `idle_timeout_ms`; one replica
+| `max_body_bytes`; with `backend_sessions`, `max_sessions` and `idle_timeout_ms`; one replica
 
 | Managed MCP connector
 | Approval rows in the store; assignments resolved on re-entry
