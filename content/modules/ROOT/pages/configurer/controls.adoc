@@ -1,4 +1,437 @@
 = Controls: guardrails, limits, metering
-:guide-no-sources:
 
-// STUB
+// Sources:
+// ai:docs/filters/control/ai_guardrails.md:6
+// ai:docs/filters/control/ai_guardrails.md:10
+// ai:docs/filters/control/ai_guardrails.md:12
+// ai:docs/filters/control/ai_guardrails.md:18
+// ai:docs/filters/control/ai_guardrails.md:20
+// ai:docs/filters/control/ai_guardrails.md:26
+// ai:docs/filters/control/ai_guardrails.md:28
+// ai:docs/filters/control/ai_guardrails.md:30
+// ai:docs/filters/control/ai_guardrails.md:32
+// ai:docs/guides/guardrails.md:3-7
+// ai:docs/guides/guardrails.md:13-18
+// ai:docs/guides/guardrails.md:27-75
+// ai:docs/guides/guardrails.md:77-81
+// ai:docs/guides/guardrails.md:85-88
+// ai:docs/guides/guardrails.md:100-106
+// ai:docs/guides/guardrails.md:108-111
+// ai:docs/filters/control/token_ceiling.md:6
+// ai:docs/filters/control/token_ceiling.md:12-15
+// ai:docs/filters/control/token_ceiling.md:19-25
+// ai:docs/filters/control/token_rate_limit.md:6
+// ai:docs/filters/control/token_rate_limit.md:10
+// ai:docs/filters/control/token_rate_limit.md:14
+// ai:docs/filters/control/token_rate_limit.md:18
+// ai:docs/filters/control/token_rate_limit.md:60
+// ai:docs/filters/control/token_rate_limit.md:68
+// ai:docs/filters/control/token_rate_limit.md:74
+// ai:docs/filters/control/token_rate_limit.md:91
+// ai:docs/filters/control/token_rate_limit.md:103
+// ai:docs/filters/control/token_rate_limit.md:110-112
+// ai:docs/filters/control/token_rate_limit.md:124
+// ai:docs/filters/control/token_rate_limit.md:143-193
+// ai:docs/filters/control/identity_header_guard.md:6
+// ai:docs/filters/control/identity_header_guard.md:10
+// ai:docs/filters/control/identity_header_guard.md:16-17
+// ai:docs/filters/control/identity_header_guard.md:21-25
+// ai:docs/filters/control/external_metering.md:6
+// ai:docs/filters/control/external_metering.md:10
+// ai:docs/filters/control/external_metering.md:14
+// ai:docs/filters/control/external_metering.md:18
+// ai:docs/filters/control/external_metering.md:20
+// ai:docs/filters/control/external_metering.md:28-35
+// ai:docs/filters/control/external_metering.md:48-61
+// ai:docs/filters/control/token_quota.md:3-5
+// ai:docs/filters/control/token_quota.md:7-11
+// ai:docs/filters/control/token_quota.md:13-17
+// ai:docs/filters/control/token_quota.md:19-44
+// ai:docs/filters/control/token_quota.md:51-65
+// ai:docs/filters/control/token_quota.md:67-72
+// ai:docs/filters/control/token_quota.md:74-77
+// ai:docs/filters/control/token_quota.md:79-84
+// ai:docs/features.md:78-83
+// ai:docs/features.md:120-125
+// ai:docs/guides/token-limits.md:3-5
+// ai:docs/guides/token-limits.md:9-14
+// ai:docs/guides/token-limits.md:16-21
+// ai:docs/filters/README.md:4-5
+// ai:docs/filters/README.md:19-23
+// ai:docs/developing/release.md:135-142
+// ai:docs/developing/release.md:250
+// ai:server/Cargo.toml:25-27
+// ai:server/Cargo.toml:59
+// ai:server/Cargo.toml:74-77
+// ai:filters/Cargo.toml:16-18
+// ai:filters/Cargo.toml:59
+// ai:filters/Cargo.toml:86-93
+// ai:filters/src/register.rs:44-45
+// ai:filters/src/register.rs:55-56
+// ai:filters/src/register.rs:221-224
+// ai:filters/src/register.rs:282-290
+
+The gateway offers several controls that are easy to mistake for one mechanism: content screening, request-size ceilings, token budgets, identity-header protection, and external metering.
+Each one runs at a different point in the request path, reads a different input, and is carried by a different build.
+This page covers each control, states which build carries it, and records what it cannot see.
+The common risk is to install a filter and assume the traffic is covered.
+A filter enforces only the part of the request it is configured and able to observe.
+
+[IMPORTANT]
+====
+Installing a filter is not proof of coverage.
+Guardrails screen only the bodies and operations that their configured extractor can parse.
+Token limits bound only the requests and measurements that reach their matcher and backend.
+A configuration that names a filter the binary was not built with fails at startup instead of enforcing anything.
+====
+
+== Builds that carry the controls
+
+The standard image is built with `full`, which contains `standard`.
+Filters that are not marked optional are registered in the default build.
+The `{ai-experimental-image}` image builds `full,openai-all,store-all`.
+It adds the experimental OpenAI groups (Responses, the agentic loop, Conversations, compaction, file resolve, and MCP tools) and the SQLite and PostgreSQL store backends, but no other experimental filters.
+The token controls below are those other experimental filters, so the experimental image does not carry them and they need a source build with a named Cargo feature.
+
+[cols="2,2,3",options="header"]
+|===
+| Control | Filter or plugin | Build that carries it
+
+| Content guardrails
+| `ai_guardrails`
+| Standard image
+
+| Token ceiling
+| `token_ceiling`
+| Source build with `token-ceiling-filter`
+
+| Token rate limit
+| `token_rate_limit`
+| Source build with `token-rate-limit-filter`
+
+| Identity header protection
+| `identity_header_guard`
+| Standard image
+
+| External metering
+| `external_metering`
+| Standard image
+
+| Token quota
+| `ai/token-quota` PPE host plugin
+| Source build with `token-quota-filter`
+|===
+
+Build a binary with the token controls you need:
+
+[source,bash]
+----
+cargo build -p praxis-ai-proxy --features token-ceiling-filter,token-rate-limit-filter,token-quota-filter
+----
+
+Run `praxis-ai --validate -c FILE` with that binary before deploying the configuration.
+A configuration that names a filter the binary was built without fails at startup with an unknown filter type error.
+
+The policy engine is compiled in with `policy-engine`, which the standard build includes.
+How the engine runs inside the proxy process is in xref:../architecture/policy-evaluation.adoc[Policy evaluation].
+
+== Screen content with guardrails
+
+`ai_guardrails` calls an external AI guardrail provider, which decides whether content is passed, blocked, or redacted.
+It is registered as a security filter.
+A guarded pipeline must run `ai_operation` before it, because the operation match selects the protocol-specific extractor for request and response bodies.
+Guardrails never classifies arbitrary JSON itself.
+Supported extraction covers Chat Completions, selected OpenAI Responses operations, and selected Anthropic Messages text.
+MCP content needs its protocol filter to publish `mcp_jsonrpc` identity before it can be extracted.
+A missing match, an unsupported operation, or a malformed body fails closed.
+
+The filter evaluates the phases you enable.
+`phase.request` screens client requests before forwarding.
+`phase.response` screens upstream responses before they reach the client.
+`phase.tool_results` screens local Responses tool results inside an agentic-loop step.
+
+Response screening has limits.
+Only 2xx responses to requests that carried a body are screened.
+Responses to bodyless requests and non-2xx responses are forwarded unevaluated with their original status and body.
+With `phase.response` enabled, Chat Completions requests with `"stream": true` are rejected with HTTP 422 until incremental response evaluation is supported.
+Visible reasoning is not supported by the text extractor.
+Responses output with non-empty reasoning and Anthropic thinking blocks replace the entire response with an `evaluation_failed` document.
+
+A provider timeout or error is not a passed check.
+The default `failure_mode` is closed.
+`failure_mode: open` is rejected for this security filter unless `insecure_options.allow_open_security_filters` is set.
+With that option, a provider timeout or error can silently skip screening.
+Request `conditions:` are rejected for the same reason: a security filter must not be skipped for non-matching requests.
+Body hooks do not run inside a branch, so a router branch is not a substitute for ordering `ai_operation` ahead of the filter.
+
+The configuration below comes from the upstream guardrails recipe.
+It screens requests, leaves response screening off, and sends each guardrail callout through an `outbound_chain`.
+Save it as `guardrails-usage.yaml`.
+
+[source,yaml]
+----
+admin:
+  metrics_address: "127.0.0.1:9901"
+listeners:
+  - name: gateway
+    address: "127.0.0.1:8080"
+    filter_chains: [main]
+filter_chains:
+  - name: main
+    filters:
+      - filter: ai_operation
+      - filter: model_to_header
+      - filter: ai_guardrails
+        outbound_chain: nemo-outbound
+        provider:
+          type: nemo
+          endpoint: "http://127.0.0.1:3001/v1/checks"
+          guardrails:
+            config_ids: ["your-config"]
+          timeout_ms: 5000
+          max_message_checks: 32
+        phase:
+          request: true
+          response: false
+      - filter: stream_usage_inject
+      - filter: token_count
+        provider: openai
+      - filter: router
+        routes:
+          - path_prefix: "/v1/chat/completions"
+            cluster: backend
+      - filter: credential_injection
+        clusters:
+          - name: backend
+            header: Authorization
+            env_var: BACKEND_API_KEY
+            header_prefix: "Bearer "
+            strip_client_credential: true
+      - filter: load_balancer
+        clusters:
+          - name: backend
+            endpoints: ["127.0.0.1:3000"]
+  - name: nemo-outbound
+    filters:
+      - filter: request_id
+insecure_options:
+  allow_private_endpoints: true
+  allow_private_upstreams: true
+----
+
+Check: the configuration validates and the command exits zero.
+
+[source,bash]
+----
+cargo build -p praxis-ai-proxy
+./target/debug/praxis-ai --validate -c guardrails-usage.yaml
+----
+// expect: exit 0
+
+A passing prompt returns Chat Completions JSON with provider usage.
+A blocked request returns 403 and never reaches inference.
+When the provider modifies a Chat prompt, the masked text can be forwarded, and redaction outside Chat has narrower support.
+The upstream recipe uses loopback endpoints and no guardrail authentication.
+Add client authentication before exposing the listener, because it holds a gateway-owned inference secret.
+
+For a NeMo provider, set `provider.endpoint` to an `https://` address and set `provider.tls.ca_file` to the PEM bundle that signed the server certificate.
+`provider.guardrails.config_ids` selects deployed guardrail configurations.
+When `provider.guardrails` is omitted, the request omits `config_ids` so the service can use its default configuration.
+
+== Bound request bodies with a token ceiling
+
+`token_ceiling` rejects provider-bound requests whose estimated serialized request body or requested output exceeds configured limits.
+It evaluates the final provider-bound body.
+At least one of `max_input_tokens` or `max_output_tokens` is required.
+`max_input_tokens` counts tokens in the serialized provider-bound JSON body, including JSON keys, model and tool schemas, and non-text data.
+`max_output_tokens` is the maximum requested output, and the request must contain exactly one of `max_output_tokens`, `max_completion_tokens`, or `max_tokens`.
+When `max_output_tokens` is configured, a request missing an output-limit field is rejected, which prevents the provider from applying an unbounded model default.
+`max_body_bytes` bounds the request-body bytes buffered for validation and defaults to 2 MiB.
+`tokenizer` selects the Tiktoken encoding used for the estimate.
+
+The filter is the experimental `token-ceiling-filter` Cargo feature, so build from source with that feature.
+
+[source,yaml]
+----
+filter: token_ceiling
+max_input_tokens: 4000
+max_output_tokens: 1024
+tokenizer: cl100k_base
+max_body_bytes: 2097152
+----
+
+The listing is a filter fragment; add it to a listener chain and validate the complete file with the binary you built.
+The ceiling compares against an estimate of the serialized body and the requested output, not against usage the provider later reports.
+
+== Reserve token budgets with a token rate limit
+
+`token_rate_limit` is a token-denominated rate limiter.
+It reserves an estimated cost at admission and reconciles that reservation against actual usage after the response completes.
+It evaluates an ordered list of rules, each with an optional match condition, an algorithm choice, and a budget.
+A request that satisfies no rule's match is not rate limited by that filter instance, so a trailing rule with no `match` is how the configuration enforces a catch-all budget.
+A catch-all rule reserves quota for every request that reaches it, including probes and health checks, so scope rules with explicit `match` conditions or place an identity or authentication filter earlier.
+
+The filter assumes request identity has already been resolved upstream, and it does not authenticate callers.
+`key` partitions each rule's budget and defaults to one shared global bucket.
+A key can be `global`, `authenticated_subject`, `ip`, or `model`, a list of dimensions, a single header mapping, or a full spec.
+`ip` and `model` are as caller-controlled as a header when they come from a forwarding header or a client-supplied model string, so pair them with `max_keys`.
+`max_keys` caps the distinct budget keys retained per rule and denies a new key past the cap with HTTP 429.
+
+The backend holds every rule's admission state.
+`kind: memory` keeps one budget per gateway instance.
+`kind: redis` or `kind: valkey` shares one budget across gateway instances and requires Valkey or Redis 7.0 or later.
+`backend.on_failure` defaults to `closed`, which returns 503 without calling upstream, and `open` explicitly waives enforcement during an outage.
+Rules default to hard enforcement with HTTP 429, and `enforcement: soft` forwards over-quota requests with an annotation instead.
+
+The filter is the experimental `token-rate-limit-filter` Cargo feature, so build from source with that feature.
+
+[source,yaml]
+----
+filter: token_rate_limit
+key:
+  - authenticated_subject
+  - model
+max_keys: 100000
+backend:
+  kind: valkey
+  url: "${TOKEN_RATE_LIMIT_VALKEY_URL}"
+  namespace: praxis:token_rate_limit
+rules:
+  - name: team-alpha
+    match:
+      headers:
+        x-app-id: alpha
+    algorithm: sliding_window
+    window: 1h
+    capacity: 100000
+    estimation:
+      strategy: max_tokens
+      multiplier: 1.2
+      fallback_estimate: 500
+----
+
+The listing is a filter fragment; add it to a listener chain and validate the complete file with the binary you built.
+The budget is an estimate, and several documented cases leave it approximate.
+Concurrent admissions on one key are not serialised on the sliding window, so they can overshoot the budget by their combined estimates for one round trip.
+A lost request that is never reconciled locks in its reserved charge after `reservation_timeout`.
+Soft over-quota forwards are meter-only and are not reserved or reconciled.
+The accounting records are best-effort operational audit records, not a durable billing source.
+
+== Protect identity headers
+
+`identity_header_guard` captures request headers matching a configured prefix into filter metadata and removes them from the upstream request.
+It is the filter that makes a gateway-set identity header distinguishable from a client-supplied one.
+A client that sets `x-tenant-username: admin` directly is indistinguishable from a gateway that set it legitimately unless this filter strips the headers first.
+Place it early in the pipeline, before any filter that reads identity from request headers.
+The filter captures and strips every header whose name begins with `prefix`, and `metadata_namespace` sets where the captured values are stored as `\{namespace\}.\{header_name\}`.
+
+[source,yaml]
+----
+filter: identity_header_guard
+prefix: "x-tenant-"
+metadata_namespace: "identity"
+----
+
+The filter is registered in the default build, so the standard image carries it.
+Capturing a header does not authenticate its provenance, and a downstream filter that trusts the raw headers still cannot tell who set them.
+
+== Check balances and report usage with external metering
+
+`external_metering` integrates with an external metering service for a pre-request balance check and post-response token usage reporting.
+Tenant identity is resolved from the highest-trust source available, in this order:
+
+* An `AuthenticatedIdentity` published by a policy or auth filter from a verified token.
+* Verified prefix metadata written by an authentication filter.
+* `identity_header_guard`'s namespaced metadata.
+* Raw request headers with the configured prefix.
+
+A higher tier always wins, so forged client headers cannot override verified claims.
+Identity headers and client credentials are always stripped before the request is forwarded.
+
+The billing gate and the model gate have different availability policies.
+`fail_open` defaults to `true`, so a request proceeds when the budget verdict is unavailable because the metering service is unreachable, times out, or returns an unusable payload.
+`fail_open: false` rejects that request with 503.
+With `model_policy_check` enabled, an unavailable model verdict rejects with 503 regardless of `fail_open`.
+An explicit budget denial rejects with 429, and an explicit model denial rejects with 403.
+With model policy enabled, the request body is pre-read once, bounded by the standard 10 MiB JSON body maximum, and a larger body rejects with 413.
+
+Ordering matters.
+Declare `external_metering` before `token_count`, because response hooks run in reverse order.
+Declare it after any verification filter, so captured identity metadata is already present.
+When PPE quota policy also runs, declare `external_metering` before `policy` and `policy` before `token_count`.
+
+[source,yaml]
+----
+filter: external_metering
+metering_url: "http://metering-service:8080"
+timeout_seconds: 5
+feature_key: "inference-tokens"
+source: "ai-gateway"
+provider: "openai"
+fail_open: true
+identity_header_prefix: "x-tenant-"
+identity_metadata_namespace: "identity"
+default_username: "anonymous"
+default_model: "unknown"
+model_policy_check: true
+----
+
+The filter is registered in the default build, so the standard image carries it.
+When identity comes from raw request headers, the ingress boundary must strip client-supplied copies and set the headers from authenticated data, because this filter cannot distinguish client-set headers.
+
+== Weight tokens with the PPE token quota plugin
+
+The experimental `token-quota-filter` feature registers the `ai/token-quota` host plugin with the Praxis Policy Engine.
+It does not register a `token_quota` HTTP filter or create a separate CEL policy surface.
+`token_count` normalizes the provider's final usage and passes it to the `policy` filter as trusted response context.
+PPE selects an `llm:` route and runs the configured quota plugin, which separates cache and reasoning tokens, applies its weights, rounds up, and returns a typed result for `token_rate_limit` and `external_metering`.
+
+The proxy chain order is `token_rate_limit`, then `external_metering`, then `policy`, then `token_count` when the consumers are present.
+Response hooks run in reverse: `token_count`, then `policy` and PPE, then the consumers.
+On the request side, `policy` must see and admit a usable top-level `model` in the JSON request body, and a model only in the URL does not count.
+Missing models fail closed by default.
+
+[source,yaml]
+----
+plugins:
+  - name: weighted-quota-v1
+    kind: ai/token-quota
+    hooks: [cmf.llm_output]
+    capabilities: [metadata_only_response]
+    mode: sequential
+    on_error: fail
+    config:
+      formula_id: weighted-quota-v1
+      unit: quota_units
+      weights:
+        input: 0.3333333333333333
+        cached_input: 0.03333333333333333
+        cache_write: 0.4166666666666667
+        output: 1.0
+        reasoning: 1.0
+
+routes:
+  - llm: "*"
+    authorization:
+      post_invocation:
+        - "run(weighted-quota-v1)"
+----
+
+Weights must be finite and non-negative, and omitted weights default to `1.0`.
+`unit` defaults to `quota_units` and is not a currency.
+The plugin is the experimental `token-quota-filter` Cargo feature, so build from source with that feature.
+
+The quota result depends on a complete usage measurement.
+`token_count` processes SSE incrementally but buffers non-streaming JSON up to `max_body_bytes`, which defaults to 1 MiB.
+A larger JSON response produces `usage_overflow`, and the limiter keeps its reservation estimate instead of charging actual usage.
+OpenAI Chat Completions streaming requests must set `stream_options` to `{"include_usage": true}`, or use `stream_usage_inject`; otherwise the quota result is `missing_usage` and the limiter keeps its reservation estimate.
+Shared quota requires the policy's default `body_access: read_only`, because `read_write` response buffering does not publish the quota result to the limiter.
+A metadata-only denial is recorded in PPE output for the host consumer but cannot stop a response whose content was already released.
+
+== Related pages
+
+* xref:./configuration-model.adoc[The configuration model] covers validation, reload, and build features.
+* xref:./credentials.adoc[Provider credentials and secrets] covers the identity-header boundary and callout credentials.
+* xref:./route-ai.adoc[Route AI requests to providers and models] selects the providers these controls sit in front of.
+* xref:./policy-model.adoc[The policy model and a first policy] configures PPE for the token quota plugin.
+* xref:../architecture/policy-evaluation.adoc[Policy evaluation] explains how the policy engine runs in process.
