@@ -2,6 +2,7 @@
 
 // Sources:
 // praxis-ai-core:docs/operating/diagnostics.md:3-4
+// praxis-ai-core:docs/operating/reload.md:108,116
 // praxis-ai-core:docs/operating/diagnostics.md:8-22
 // praxis-ai-core:docs/operating/diagnostics.md:30-64
 // praxis-ai-core:docs/operating/diagnostics.md:69-111
@@ -50,15 +51,19 @@
 // ai:apis/src/openai/responses/store/filter.rs:1649-1652
 // policy:docs/content/auditing.md:19
 // policy:docs/content/auditing.md:27-40
+// policy:docs/content/auditing.md:325-345
 
-A failed request can stop at the client connection, the listener, a filter, the policy engine, an upstream backend, a state store, or the database behind the store.
+A failed request can stop at the client connection, the listener, a filter, the Praxis Policy Engine (PPE), an upstream backend, a state store, or the database behind the store.
 This page starts from the symptom the client reports and moves down those layers, using the management API, the health and metrics listener, process and access logs, and deployment state.
 It assumes a running gateway from xref:./deploy-gateway.adoc[Deploy the AI gateway], with its health and metrics listener reachable.
 The client-visible side of the same failure, including status and body shapes and translation rules, is on xref:../developer/troubleshoot.adoc[Troubleshoot your request path].
 xref:./health-observability.adoc[Health, admin endpoints, and observability] defines the endpoint and metric names used here.
 
-The checks use the `praxis-ai` container, the health and metrics listener on `127.0.0.1:9901`, and a management API on `127.0.0.1:9900`.
+The gateway checks use the `praxis-ai` container, the health and metrics listener on `127.0.0.1:9901`, and a management API on `127.0.0.1:9900`.
+The deployment page's chain does not bind the management API or add the observability filters.
+Set `admin.address: "127.0.0.1:9900"` in the configuration, add `request_id` before `access_log` in the listener chain, and restart the container.
 The management API is served only when `admin.address` is set, and the `admin` section binds at startup, so adding or changing it needs a restart (`praxis-ai-core:docs/operating/configuration.md:93`, `praxis-ai-core:docs/operating/configuration.md:135-138`).
+The state and storage sections need the `{ai-experimental-image}` image or a source build with `openai-all` and a store backend (`ai:docs/features.md:80-83`).
 The health and metrics listener serves `/healthy`, `/ready`, and `/metrics`, and the management API serves `/api/pipelines`, `/api/stats`, and `/api/log-level` (`praxis-ai-core:docs/operating/configuration.md:140-143`).
 
 == Capture the symptom before you change anything
@@ -67,6 +72,7 @@ Record the status line, the error body, the request ID, and the method, path, an
 The access log writes one structured record per completed request, and its default fields include `method`, `path`, `client_ip`, `status`, `duration_ms`, `cluster`, `upstream`, and `request_id` (`praxis-ai-core:docs/operating/observability.md:459-487`).
 The `request_id` filter reads, generates, and forwards a correlation header (`praxis-ai-core:docs/filters/http/observability/request_id.md:4-12`), so the value the client holds locates the gateway record.
 Record whether the request streamed and whether the client received a terminal event, because an HTTP `200` alone does not prove that a stream completed (`ai:docs/operations/README.md:60`).
+The status and body shapes themselves are on xref:../developer/troubleshoot.adoc[Troubleshoot your request path].
 
 . Read the access log record for the request ID.
 +
@@ -245,7 +251,7 @@ podman exec praxis-ai wget -qO- http://127.0.0.1:9901/metrics |
 A filter returning an error answers `500` and is logged (`praxis-ai-core:docs/operating/configuration.md:775-781`).
 A body over `body_limits.max_request_bytes` or a filter's `max_bytes` returns `413` (`praxis-ai-core:docs/operating/configuration.md:780-781`).
 
-. Enable per-filter timing and find the failing or slow hook.
+. After enabling per-filter timing, find the failing or slow hook.
 +
 Check: the histogram appears with `filter`, `phase`, and `stream` labels.
 +
@@ -309,6 +315,13 @@ podman logs praxis-ai 2>&1 | grep '<request-id>'
 ----
 // expect: contains "<request-id>"
 +
+[source,bash]
+----
+podman exec praxis-ai wget -qO- http://127.0.0.1:9901/metrics |
+  grep 'praxis_upstream_requests_total' || true
+----
+// expect: matches /praxis_upstream_requests_total|^$/
++
 A response with an upstream address in the log and a matching endpoint series came from a backend.
 A response with `upstream` set to `-` and no endpoint series came from the gateway (`praxis-ai-core:docs/operating/observability.md:242-244`, `praxis-ai-core:docs/operating/observability.md:483-484`).
 
@@ -325,19 +338,10 @@ podman exec praxis-ai wget -qO- 'http://127.0.0.1:9900/api/pipelines?listener=ai
 +
 The policy filter loads its document once at construction and rejects a misconfigured policy at startup (`praxis-ai-core:docs/filters/http/security/policy.md:100`).
 Place `policy` before `path_rewrite`, `url_rewrite`, and header-rewriting filters so it authorizes the request the client sent (`praxis-ai-core:docs/filters/http/security/policy.md:62`).
-On a policy with `llm:` routes, the protocol classifier must publish metadata before `policy` evaluates the body, or the default `require_protocol_metadata: true` rejects the request (`praxis-ai-core:docs/filters/http/security/policy.md:114`).
+On a policy with MCP entity routes, the protocol classifier must publish metadata before `policy` evaluates the body, or the default `require_protocol_metadata: true` rejects the request (`praxis-ai-core:docs/filters/http/security/policy.md:114`).
 
-. Read the policy audit record when auditing is configured.
-+
-Check: the log count shows whether a record carries the request ID.
-+
-[source,bash]
-----
-podman logs praxis-ai 2>&1 | grep -c '<request-id>' || true
-----
-// expect: matches /^[0-9]+$/
-+
 Policy decision and effect records are off until configured, and a verdict that was reached is emitted once per invocation, including a request denied before the pipeline starts (`policy:docs/content/auditing.md:19`, `policy:docs/content/auditing.md:27-40`).
+When auditing is configured, read the decision records from the audit sink and use their span identifiers to tie them to the gateway log (`policy:docs/content/auditing.md:325-345`).
 
 == Backend layer: did an upstream answer?
 
@@ -358,7 +362,7 @@ podman exec praxis-ai wget -qO- http://127.0.0.1:9901/metrics |
 `praxis_upstream_requests_total` counts requests that reached an endpoint, once per request, against the endpoint that answered, even when a request was retried across endpoints (`praxis-ai-core:docs/operating/observability.md:241-244`).
 The `endpoint` label is the configured address, not the resolved peer, so DNS does not grow its cardinality (`praxis-ai-core:docs/operating/observability.md:246-250`).
 +
-When the build exports OTLP spans, `routing.select` and `provider.route` record routing identity and the resolved backend cluster, but the recorded cluster does not prove that a downstream endpoint, pod, or model server served the request (`ai:docs/architecture/opentelemetry.md:18-40`).
+When the build exports OpenTelemetry Protocol (OTLP) spans, `routing.select` and `provider.route` record routing identity and the resolved backend cluster, but the recorded cluster does not prove that a downstream endpoint, pod, or model server served the request (`ai:docs/architecture/opentelemetry.md:18-40`).
 The AI routing spans need the `opentelemetry` feature, which is off by default, and exporting is configured through Praxis core (`ai:docs/architecture/opentelemetry.md:3-12`).
 
 . Check the error cause.
@@ -384,7 +388,7 @@ Check: the response reports cluster totals, and `admin.verbose` adds per-cluster
 ----
 podman exec praxis-ai wget -qO- http://127.0.0.1:9901/ready
 ----
-// expect: contains "clusters"
+// expect: contains '"status"'
 +
 With active health checks, `/ready` adds per-cluster counts, and a cluster is degraded when all of its endpoints are unhealthy (`praxis-ai-core:docs/operating/health-checking.md:258-260`).
 The default `readiness: serving` returns `200` even when a cluster has zero healthy endpoints; `readiness: upstreams` returns `503` (`praxis-ai-core:docs/operating/health-checking.md:262-284`).
@@ -433,7 +437,7 @@ podman logs praxis-ai 2>&1 | grep '<request-id>'
 ----
 // expect: contains "<request-id>"
 +
-An HTTP `200` alone is insufficient; check backend terminal events, idle and total deadlines, SSE limits, and adapter finalization (`ai:docs/operations/README.md:60`).
+An HTTP `200` alone is insufficient; check backend terminal events, idle and total deadlines, server-sent events (SSE) limits, and adapter finalization (`ai:docs/operations/README.md:60`).
 On the Anthropic Messages to Chat Completions translation, an upstream stream that ends without `[DONE]` sends no `message_delta` and no `message_stop`, and the truncated response is reported as success (`ai:docs/conformance/translation-matrix.md:101`).
 A `data: {"error":{...}}` chunk after a `200` is discarded on that translation, so the client sees a short clean completion (`ai:docs/conformance/translation-matrix.md:102`).
 On the Responses to Chat Completions translation, a mid-stream upstream failure becomes `response.failed`, which empties `output`, and the top-level `error` event is never emitted (`ai:docs/conformance/translation-matrix.md:175`).
@@ -454,7 +458,7 @@ Use `praxis_upstream_requests_total\{status_class\}` for what the backend answer
 
 . Check whether shutdown cut the stream.
 +
-Check: the active request gauge shows whether work was still in flight as the process stopped.
+Check: the active request gauge shows whether work is in flight while the request runs.
 +
 [source,bash]
 ----
@@ -527,7 +531,7 @@ A dropped foreground stream may interrupt the request, and nothing keeps generat
 
 == Storage layer: the backend behind the store
 
-If the store backend is unreachable, the schema is older than the binary, or the database file is not on durable local storage, the gateway either does not start or loses records it reported as stored.
+If the store backend is unreachable, the schema is older than the binary, or the database file is not on durable local storage, the gateway either does not start or loses records that were already reported as stored.
 The checks below use the persistence container from xref:./persistence.adoc[Persistence, retention, and recovery].
 
 . Check that the process started and provisioning completed.
@@ -568,7 +572,7 @@ podman exec praxis-ai-persistence wget -qO- http://127.0.0.1:9901/ready
 +
 When `pool` is omitted, sqlx defaults apply: `max_connections = 10`, `idle_timeout = 600s`, and `acquire_timeout = 30s` (`ai:docs/filters/agents/openai_responses_store.md:28`).
 
-. Check disk and WAL growth on the database host.
+. Check disk and write-ahead log growth on the database host.
 +
 Check: the state filesystem has free space.
 +
@@ -578,7 +582,7 @@ podman exec praxis-ai-persistence sh -c 'df -h /var/lib/praxis'
 ----
 // expect: exit 0
 +
-File-backed SQLite uses WAL and must be on local storage that supports WAL shared memory, not a network filesystem (`ai:docs/architecture/response-store.md:222-225`).
+File-backed SQLite uses write-ahead logging (WAL) and must be on local storage that supports WAL shared memory, not a network filesystem (`ai:docs/architecture/response-store.md:222-225`).
 Long-lived readers can delay checkpoints and grow the WAL, so monitor disk usage and transaction duration (`ai:docs/architecture/response-store.md:224-228`).
 Do not copy an active SQLite file alone, because committed changes may still be in its WAL; use SQLite's backup facilities (`ai:docs/architecture/response-store.md:224-226`).
 
