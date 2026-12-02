@@ -165,6 +165,10 @@ rules:
       - 'body_access'
       - 'audit'
       - 'xref:\.\./admin/diagnose\.adoc'
+  - glob: content/modules/ROOT/pages/configurer/tune-traffic.adoc
+    require:
+      - 'reload'
+      - 'xref:\.\./admin/config-lifecycle\.adoc'
   - glob: content/modules/ROOT/pages/**/*.adoc
     forbid:
       - '\bdocker\s+(run|pull|network|rm|exec)\b'

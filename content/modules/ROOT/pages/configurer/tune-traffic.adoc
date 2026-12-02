@@ -1,4 +1,478 @@
 = Tune traffic behavior
-:guide-no-sources:
 
-// STUB
+// Sources:
+// praxis:docs/filters/http/traffic_management/timeout.md:4-22
+// praxis-ai-core:docs/filters/http/traffic_management/timeout.md:4-22
+// praxis:docs/filters/http/traffic_management/circuit_breaker.md:6-22
+// praxis-ai-core:docs/filters/http/traffic_management/circuit_breaker.md:6-24
+// praxis:docs/filters/http/traffic_management/rate_limit.md:6-18
+// praxis-ai-core:docs/filters/http/traffic_management/rate_limit.md:6-30
+// praxis:docs/filters/http/traffic_management/endpoint_selector.md:6-41
+// praxis-ai-core:docs/filters/http/traffic_management/endpoint_selector.md:6-41
+// praxis:docs/filters/http/traffic_management/load_balancer.md:10,44
+// praxis-ai-core:docs/filters/http/traffic_management/load_balancer.md:10,45
+// praxis-ai-core:docs/operating/load-balancing.md:3-8
+// praxis-ai-core:docs/operating/load-balancing.md:12-33
+// praxis-ai-core:docs/operating/load-balancing.md:40-63
+// praxis-ai-core:docs/operating/load-balancing.md:65-105
+// praxis-ai-core:docs/operating/load-balancing.md:107-138
+// praxis-ai-core:docs/operating/load-balancing.md:140-199
+// praxis-ai-core:docs/operating/load-balancing.md:201-238
+// praxis-ai-core:docs/operating/load-balancing.md:331-335
+// praxis:docs/operating/configuration.md:24-42
+// praxis-ai-core:docs/operating/configuration.md:54-131
+// praxis-ai-core:docs/operating/configuration.md:133-180
+// praxis-ai-core:docs/operating/configuration.md:429-444
+// praxis-ai-core:docs/operating/configuration.md:685-704
+// praxis-ai-core:docs/operating/health-checking.md:9-58
+// praxis-ai-core:docs/operating/health-checking.md:205-236
+// praxis-ai-core:docs/operating/health-checking.md:238-290
+// praxis-ai-core:docs/operating/health-checking.md:360-376
+// praxis-ai-core:docs/operating/health-checking.md:378-400
+// praxis-ai-core:docs/operating/observability.md:132-157
+// praxis-ai-core:docs/operating/observability.md:220-228
+// praxis-ai-core:docs/operating/observability.md:333-334
+// ai:docs/filters/control/token_rate_limit.md:6-18
+// ai:docs/filters/control/token_rate_limit.md:74-78
+// ai:docs/filters/control/token_rate_limit.md:103-112
+// ai:docs/filters/control/token_rate_limit.md:145-192
+// ai:docs/features.md:80-81
+// ai:docs/features.md:113,120-122
+// ai:docs/developing/release.md:135-142
+// ai:docs/operations/README.md:22-23
+
+The standalone Praxis proxy and the Praxis AI gateway share one set of core traffic filters: `timeout`, `circuit_breaker`, `rate_limit`, `endpoint_selector`, and `load_balancer`.
+Praxis AI provides the experimental `token_rate_limit` filter, which meters tokens instead of requests and needs a source build with the `token-rate-limit-filter` feature.
+This page tunes those controls for either binary, states what a reload resets and what needs a restart, and names the signals that show the effect.
+
+== Which controls each binary carries
+
+[cols="1,1,2"]
+|===
+| Control | Filter | Where it runs
+
+| End-to-end latency limit | `timeout` | Praxis core, in both binaries
+| Circuit breaking | `circuit_breaker` | Praxis core, in both binaries
+| Request rate limit | `rate_limit` | Praxis core, in both binaries
+| Endpoint selection | `endpoint_selector` | Praxis core, in both binaries
+| Load balancing | `load_balancer` | Praxis core, in both binaries
+| Token rate limit | `token_rate_limit` | Praxis AI filter, experimental feature
+|===
+
+The core filters are documented in both the standalone proxy source and the Praxis snapshot that the AI gateway embeds.
+The standalone binary is `praxis` and the gateway binary is `praxis-ai`.
+
+NOTE: The standalone proxy image and the AI gateway image run different Praxis snapshots.
+The core filter documentation is close but not identical: the AI gateway's `rate_limit` documents a required `scope: local` field, and the standalone proxy documents local state without that field.
+Check the documentation for the binary you run before copying a field name.
+
+IMPORTANT: The top-level `clusters` section feeds health checks, the `/api/stats` admin view, and startup key-permission checks, never proxied traffic.
+The data path builds its upstreams from the clusters declared inline in the `load_balancer` or `tcp_load_balancer` filter.
+Set the strategy and the connection timeouts on the inline cluster, and set `health_check` on the top-level declaration, because an inline `health_check` is rejected.
+
+== Timeouts
+
+The `timeout` filter enforces a maximum end-to-end latency from request receipt to response headers.
+`timeout_ms` is required and requests over the limit receive a 504.
+Enforcement is post-hoc: the check runs once response headers arrive, so the request has already reached the upstream and any non-idempotent side effects have already happened.
+It does not bound a hung upstream, and cluster connection and read timeouts do that job instead.
+
+[source,yaml]
+----
+- filter: timeout
+  timeout_ms: 5000
+----
+
+Cluster connection options bound the transport:
+
+* `connection_timeout_ms` bounds the TCP handshake.
+* `total_connection_timeout_ms` bounds the combined TCP and TLS handshake.
+* `read_timeout_ms` bounds each read on an established connection.
+* `write_timeout_ms` bounds each write on an established connection.
+* `idle_timeout_ms` bounds a pooled idle connection.
+* `max_connections` caps concurrent requests, and excess requests receive 503.
+
+All fields are optional, and omitted fields use Pingora's built-in defaults.
+
+[source,yaml]
+----
+- filter: load_balancer
+  clusters:
+    - name: backend
+      endpoints:
+        - "10.0.0.1:8080"
+      connection_timeout_ms: 3000
+      read_timeout_ms: 30000
+      write_timeout_ms: 10000
+      idle_timeout_ms: 60000
+      total_connection_timeout_ms: 5000
+      max_connections: 100
+----
+
+The `endpoint_selector` filter has its own `connection` block with the same timeout fields for the upstream it selects.
+Its `http_version` field mirrors a cluster's `http.version` and defaults to HTTP/1.1.
+
+Listener-level `downstream_read_timeout_ms` and `downstream_keepalive_timeout_ms` are different: a change to either needs a restart, because a listener's downstream timeouts are startup settings.
+
+== Circuit breaking
+
+The `circuit_breaker` filter rejects requests to clusters whose circuit is open.
+Each configured cluster has an independent circuit breaker state machine, and clusters not listed in the filter config are unaffected and pass through.
+When consecutive upstream failures reach `consecutive_failures`, the circuit opens and subsequent requests receive 503 immediately.
+After `recovery_window_secs`, a single probe request is forwarded, and if it succeeds the circuit closes.
+`half_open_timeout_secs` bounds how long a Half-Open probe may remain in flight before the circuit resets to Open and starts a new recovery cycle; it defaults to 30 seconds.
+
+[source,yaml]
+----
+- filter: circuit_breaker
+  clusters:
+    - name: backend
+      consecutive_failures: 5
+      recovery_window_secs: 30
+----
+
+The circuit breaker is a stateful filter, so a reload resets its state.
+Expect a closed circuit immediately after a reload.
+
+== Rate limits
+
+=== Request rate limit
+
+The `rate_limit` filter is a token bucket that rejects excess traffic with 429.
+`mode` selects `global` for one shared bucket or `per_ip` for one bucket per source IPv4 address or IPv6 network prefix.
+`rate` is the number of tokens replenished per second, and `burst` is the maximum bucket capacity.
+The limiter injects `X-RateLimit-Limit`, `X-RateLimit-Remaining`, and `X-RateLimit-Reset` into both 429 rejections and successful responses.
+
+In `per_ip` mode, IPv4 clients are keyed by full address and IPv6 clients by network prefix.
+`ipv6_prefix_len` defaults to 128, which is one bucket per address.
+Set 64 on an internet-facing listener, because one subscriber normally controls a whole /64 and can rotate source addresses to get a fresh burst on every request.
+Keep 128 inside a cluster or a LAN, because a node or segment shares one /64.
+
+The per-IP table fails closed at 200,000 keys that are still within their idle window of `2 * burst / rate` seconds.
+Every previously unseen client then receives a 429 until entries age out.
+A large burst-to-rate ratio stretches that window, so prefer a modest ratio on internet-facing listeners.
+
+Bucket counters are local.
+In the Praxis snapshot that the AI gateway embeds, `scope: local` is required and is the only supported value, and each replica enforces its own `rate` and `burst`.
+A restart or a filter rebuild resets the buckets.
+The standalone proxy documentation states the same locality without exposing the `scope` field.
+
+[source,yaml]
+----
+- filter: rate_limit
+  mode: per_ip        # "per_ip" or "global"
+  scope: local        # counters are process-local
+  rate: 100           # tokens per second
+  burst: 200          # max bucket capacity
+  ipv6_prefix_len: 64 # per_ip: group IPv6 clients by /64 (default 128)
+  shadow: false       # true: observe only, never reject
+----
+
+To tune a limit without rejecting traffic, set `shadow: true`.
+Over-limit requests are allowed through, counted in `praxis_rate_limit_limited_total` with `shadow="true"`, and logged as shadow decisions, while the response headers still report the bucket state.
+The bucket evolves exactly as under enforcement, so the count is the number of requests the limit would have rejected.
+Tune `rate` and `burst` against that count, then remove the flag to enforce.
+
+=== Token rate limit in the AI gateway
+
+The `token_rate_limit` filter is a token-denominated limiter.
+It reserves an estimated cost at admission and reconciles that estimate against actual usage after the response completes.
+It evaluates an ordered list of rules, each with an optional `match` condition, an algorithm choice, and a budget.
+
+[IMPORTANT]
+====
+The filter is experimental.
+It requires the `token-rate-limit-filter` Cargo feature, which is off by default and activates the `experimental` marker.
+Its parent proposal is not accepted and the configuration surface may change between releases.
+
+The {ai-experimental-image} image builds `full,openai-all,store-all`, which adds the experimental OpenAI groups and the SQLite and PostgreSQL store backends but no other experimental filters.
+It therefore does not include `token_rate_limit`.
+Use a source build that names `token-rate-limit-filter`.
+====
+
+The filter does not authenticate callers and assumes that request identity has already been resolved upstream.
+A catch-all rule with no `match` reserves quota for every request that reaches the filter, including probes and health checks, so scope rules with explicit `match` conditions or place an identity or auth filter earlier in the pipeline.
+
+Rules are evaluated in order, and the first rule whose `match` is satisfied applies to a request.
+A request that satisfies no rule's `match` is not rate limited by that filter instance, so add a trailing rule with no `match` to enforce a catch-all budget.
+
+`key` defaults to one shared global bucket.
+It also accepts dimensions such as `authenticated_subject`, `ip`, `model`, or `header: NAME`, and `max_keys` caps the number of distinct budget keys retained per rule; a new distinct key past that cap is denied with 429.
+`backend` is `memory` for in-process state, one budget per gateway instance, or `redis` or `valkey` for shared state across replicas, and one backend serves the whole filter.
+
+`enforcement` defaults to `hard`, which rejects with 429.
+`soft` forwards the request with the `over_quota` header annotation instead.
+
+[source,yaml]
+----
+- filter: token_rate_limit
+  key:
+    - authenticated_subject
+    - model
+  backend:
+    kind: memory
+  rules:
+    - name: team-alpha
+      match:
+        headers:
+          x-app-id: alpha
+      algorithm: sliding_window
+      window: 1h
+      capacity: 100000
+      estimation:
+        strategy: max_tokens
+        fallback_estimate: 500
+----
+
+The decisions are counted in `praxis_trl_requests_total` with the `rule` and `result` labels; `result` is `admitted`, `denied`, or `soft_over_quota`.
+
+Compared with `rate_limit`, this filter meters tokens rather than requests, keeps admission state in a selectable backend, and is a Praxis AI filter outside the core set.
+
+== Endpoint health
+
+Active checks are configured per cluster in the top-level `clusters` section.
+A background task per cluster probes all of its endpoints in parallel on each interval.
+Only clusters with a `health_check` block are monitored, and clusters without one are always healthy.
+
+[source,yaml]
+----
+clusters:
+  - name: backend
+    endpoints:
+      - "10.0.0.1:8080"
+      - "10.0.0.2:8080"
+    health_check:
+      type: http
+      path: "/healthz"
+      expected_status: 200
+      interval_ms: 5000
+      timeout_ms: 2000
+      healthy_threshold: 2
+      unhealthy_threshold: 3
+      passive_unhealthy_threshold: 5
+      passive_healthy_threshold: 3
+----
+
+The documented defaults are `interval_ms` 5000, `timeout_ms` 2000, `healthy_threshold` 2, and `unhealthy_threshold` 3.
+The passive thresholds are disabled unless you set them.
+
+Passive checks watch real requests instead of sending probes.
+A request fails when the upstream connection fails with a connect error, timeout, or reset, or when the response status is 500 or higher, and every other completed response is a success.
+`passive_unhealthy_threshold` is the number of consecutive failures that mark an endpoint unhealthy, and `passive_healthy_threshold` is the number of consecutive successes that recover an unhealthy endpoint.
+Set only `passive_unhealthy_threshold` to let real traffic mark endpoints down quickly while only active probes recover them.
+Omit both to disable passive checking; active probes run either way.
+
+Endpoints start healthy.
+A success resets the failure counter and a failure resets the success counter, so an endpoint that alternates never transitions.
+Active and passive checks share the same counters and state.
+
+For tuning, an `unhealthy_threshold` of 1 to 2 removes failing endpoints fast but reacts to transient errors, while 3 to 5 tolerates them and removes a dead endpoint later.
+A `healthy_threshold` of at least 2 confirms that an endpoint responds consistently before it rejoins rotation.
+Set `passive_unhealthy_threshold` above `unhealthy_threshold` and allow for the normal error rate, because passive checks see every request.
+Shorter intervals detect failures sooner but send more probe traffic, which adds up on large clusters.
+
+The load balancer filters out unhealthy endpoints before selection when health checking is configured.
+Without health checking, every endpoint is available.
+Round-robin recomputes the healthy weight total, least connections and P2C skip unhealthy endpoints, and consistent hash walks to adjacent slots until it finds a healthy endpoint.
+
+When every endpoint in a cluster is unhealthy, the load balancer ignores health state and routes to all endpoints with the configured strategy.
+Some of them may have recovered between probes, and that beats returning 503 to every client.
+Panic mode ends when health checks recover one endpoint, and it logs at `warn`.
+
+== Load-balancing choices
+
+Each cluster picks its own strategy, and every strategy skips unhealthy endpoints.
+The default is `round_robin`.
+
+[cols="1,2"]
+|===
+| Strategy | Use when
+
+| `round_robin` | Backends are uniform; start here
+| `least_connections` | Latency or request cost varies
+| `p2c` | Latency varies and comparing two sampled endpoints is enough
+| `consistent_hash` | Session affinity or cache locality matters
+|===
+
+`least_connections` compares every eligible endpoint's load, and `p2c` compares two sampled ones.
+Both scan the endpoint pool, so measure your workload to choose between them.
+If you are unsure, start with `round_robin` and switch if monitoring shows uneven load.
+
+Round-robin cycles through endpoints in a fixed order and gives each endpoint traffic in proportion to its weight, so equal weights give an even split.
+It ignores request duration and backend load, so a slow backend piles up in-flight requests.
+
+Least connections sends each request to the endpoint with the fewest in-flight requests, and the higher weight wins a tie.
+It scans all endpoints on every request.
+
+P2C samples two distinct random endpoints and picks the one with fewer in-flight requests.
+Higher-weight endpoints take more of the sampling space and win equal-load ties, but unequal in-flight counts decide between the two samples, so weights do not guarantee proportional traffic.
+With two endpoints P2C is equivalent to least connections.
+
+Consistent hash hashes a request attribute so the same key always reaches the same endpoint, which gives session affinity without server-side session storage.
+It is not load-aware, and one hot key puts its whole load on one backend.
+The key is the request URI path unless `header` names a request header, and the hash falls back to the URI path when that header is missing.
+The slot array is built at startup by repeating each endpoint according to its weight, and the FNV-1a 64-bit hash picks a slot modulo the array length.
+Adding or removing an endpoint changes the total weight, so most keys remap, not the `1/N` share of them.
+Use `ring_hash` or `maglev` when endpoint changes must disturb few keys, for example in caching layers that depend on cache locality.
+FNV-1a is unkeyed, so in adversarial environments pair consistent hashing with rate limiting.
+
+The filter also accepts `random`, `ring_hash`, `maglev`, `subset`, `zone_aware`, and `priority` as strategy values.
+
+Weights are relative integers with a minimum of 1 and a default of 1, so `(1, 3)` and `(2, 6)` behave the same, and plain and weighted entries can be mixed.
+
+[cols="1,2"]
+|===
+| Strategy | Weight behavior
+
+| Round-robin | More slots in the cumulative weight cycle
+| Least connections | Tie-breaker at equal in-flight counts
+| P2C | Larger share of the random sampling space
+| Consistent hash | More slots in the weighted modulo array
+|===
+
+A canary rollout uses a proportional strategy such as round-robin and gives one canary endpoint weight 1 and one stable endpoint weight 9 for about a 10 percent canary share.
+Gradual migration shifts traffic between old and new backends by changing weights across config reloads.
+
+A cluster's `max_connections` bounds the requests in flight to that cluster, so one slow upstream cannot take all capacity.
+A request routed to a cluster at its ceiling is shed with 503 and `Retry-After: 1` before an endpoint is selected, and it is counted in `praxis_cluster_overload_rejects_total` with the `cluster` label.
+Each cluster on a listener has its own budget, and a request pinned by session affinity skips endpoint selection and therefore this ceiling.
+
+`endpoint_selector` is a different way to choose the upstream.
+It selects an endpoint from a trusted mutation source, and original client-supplied header values are deliberately ignored to prevent SSRF.
+The resolved value must be a single `host:port` authority.
+If no trusted value is found and `required` is false, the filter does nothing and continues, while empty values are rejected as an error.
+When an endpoint is preset, the load balancer publishes the routed cluster's application metadata for it, and the preset address is assumed to belong to that cluster.
+
+Slow start ramps new and recovering endpoints up to their full weight.
+It needs the `slow-start` Cargo feature, which is off by default; without it, `slow_start` is an unknown field.
+`window_ms` is from 1 ms to one hour, and `aggression` must be finite, greater than 0, and at most 100.
+Omit `slow_start` to keep every eligible endpoint at its configured weight.
+Hash strategies ignore the ramp.
+
+== What a reload resets and what needs a restart
+
+Praxis watches the configuration file.
+When it changes, the server validates the new configuration, rebuilds the filter pipelines, and swaps them atomically without a restart.
+In-flight requests finish on the old pipeline and new requests use the new one.
+If the new configuration is invalid, the server logs the error and keeps the old configuration.
+
+These changes reload:
+
+* filter pipeline configuration
+* metrics collection settings, including `metrics.filter_duration`
+* router routes and path mappings
+* load balancer endpoints and weights
+* rate limit and circuit breaker settings
+* health check configuration
+* log level overrides through `runtime.log_overrides`
+
+These changes need a restart and are logged as warnings:
+
+* `runtime.logging` destination or buffering
+* a listener add, remove, or address rebind
+* listener `max_connections`, `downstream_read_timeout_ms`, and `downstream_keepalive_timeout_ms`
+* a compression module addition
+* TLS enablement or any change inside a listener's `tls` block; the certificate watcher hot-reloads certificate file contents, but config-level TLS changes are not hot-reloaded
+* startup-only `runtime` settings
+* the `admin` section
+
+These changes are rejected, and nothing changes:
+
+* a protocol change from HTTP to TCP or back on an existing listener
+* grouped TCP listeners whose `filter_chains` or `max_connections` disagree
+* a change to a bound TCP listener's `upstream`, `cluster`, `tcp_session_timeout_ms`, or `tcp_max_duration_secs`
+* removal of a bound TCP listener
+* a change to `insecure_options.allow_private_upstreams` while TCP listeners exist
+* a change to a bound HTTP listener's `forward_proxy` block, including adding or removing it
+* removal of a bound listener that has a `forward_proxy` block
+* a change to `insecure_options.allow_private_upstreams` while a bound listener has an enabled `forward_proxy` block
+
+Stateful filters reset on reload.
+Expect a brief burst window for rate limiters and a closed circuit for circuit breakers right after a reload.
+Changing health check settings rebuilds the health registry and probe tasks without a restart.
+
+Three kinds of state survive a reload:
+
+* key-value store entries
+* sticky-session bindings for a cluster whose `max_entries`, `ttl`, and eviction policy did not change
+* endpoint health for a cluster whose `health_check` did not change
+
+Only the unhealthy flag carries over for endpoint health, not the failure count, so new probes must confirm recovery before such an endpoint rejoins rotation.
+When a reload changes what key-value entries mean, clear or rewrite them through the admin API.
+
+Slow start has its own reload rule.
+A reload that turns the setting on and adds an endpoint in the same change records that endpoint at full weight, while an address added in a later reload starts a window.
+
+== Watch the effect
+
+Each admin setting binds its own listener.
+`/healthy`, `/ready`, and `/metrics` are served on `admin.metrics_address`.
+`/api/kv/*`, `/api/pipelines`, `/api/log-level`, and `/api/stats` are served on `admin.address`.
+
+[NOTE]
+====
+Neither admin listener has authentication.
+The admin API must bind to a loopback address unless `insecure_options.allow_public_admin` is true.
+The health and metrics listener has no loopback check, so bind it to a specific interface and limit access with network controls when it is not on loopback.
+====
+
+`/healthy` returns `200 OK` with `{"status":"ok"}` once the server accepts connections and does not check upstreams.
+`/ready` adds per-cluster health counts when active health checks are configured; a cluster is degraded when all of its endpoints are unhealthy, and one healthy endpoint keeps it healthy.
+
+`/metrics` exposes Prometheus text only on `admin.metrics_address`.
+HTTP request metrics are recorded when either admin listener is configured, while per-filter hook duration histograms are opt-in with `metrics.filter_duration: true`, which defaults to `false`.
+
+These metrics show the traffic controls:
+
+* `praxis_rate_limit_limited_total` with `shadow="false"` counts requests rejected with 429, and with `shadow="true"` counts the requests a shadow limit would have rejected.
+* `praxis_cluster_overload_rejects_total` with the `cluster` label counts requests shed by a cluster's `max_connections` ceiling.
+* `praxis_upstream_healthy_endpoints` and `praxis_upstream_total_endpoints` carry a `cluster` label and are set rather than summed.
+* `praxis_trl_requests_total` with the `rule` and `result` labels counts token budget decisions.
+
+The logs show the same events.
+Active probe transitions log at `info` and passive failures at `warn`.
+Panic mode logs at `warn` with `all endpoints unhealthy, routing to all`.
+Shadow rate limit decisions are logged as shadow decisions.
+
+After a reload, `/api/pipelines` returns a JSON snapshot of every listener's resolved filter pipeline, including branch chains and rejoin targets, and `?listener=NAME` filters it.
+
+== Apply and confirm a tuning change
+
+A tuning change is only half done when the file is saved, so confirm the binary accepted it and the running process reports it.
+
+. Add the filter entries to the inline cluster and the `health_check` block to the top-level cluster in the configuration file.
+. Validate the configuration with the binary for the deployment.
++
+Check: validation exits 0.
++
+[source,bash]
+----
+praxis-ai --validate -c praxis.yaml
+----
+// expect: exit 0
++
+The standalone proxy takes the same check with its own binary and long flag.
++
+[source,bash]
+----
+praxis --validate --config praxis.yaml
+----
+// expect: exit 0
+. Save the file, or restart the process for a change that requires a restart.
+The watcher applies a reloadable change without a restart.
+. Confirm the process is serving.
++
+Check: the health endpoint answers with ok.
++
+[source,bash]
+----
+curl http://127.0.0.1:9902/healthy
+----
+// expect: contains "ok"
+. Read `/metrics` for the counters and gauges above, and `/ready` for per-cluster health when active checks are configured.
+. After a reload, read `/api/pipelines` to confirm the resolved pipeline that the listener now runs.
+
+xref:./configuration-model.adoc[The configuration model] explains how the YAML sections become a pipeline.
+xref:../admin/config-lifecycle.adoc[Configuration lifecycle] covers how a validated configuration reaches a running instance.
+xref:./route-http.adoc[Route HTTP traffic with the proxy] builds the router and load balancer pipeline for the standalone proxy.
+xref:./route-ai.adoc[Route AI requests to providers and models] selects provider backends in the gateway.
