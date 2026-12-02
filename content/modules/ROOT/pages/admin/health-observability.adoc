@@ -19,8 +19,8 @@
 // praxis-ai-core:docs/operating/configuration.md:135-180
 // praxis-ai-core:docs/operating/build-features.md:133-134
 // praxis-ai-core:crates/core/src/config/admin.rs:62-68
-// praxis:docs/operating/observability.md:32-37
-// praxis:docs/operating/observability.md:731-733
+// praxis:docs/operating/observability.md:59-64
+// praxis:docs/operating/observability.md:591-593
 // praxis:docs/operating/health-checking.md:320-379
 // praxis:docs/operating/configuration.md:167-237
 // praxis:docs/operating/tracing.md:3-6
@@ -37,6 +37,7 @@
 // ai:docs/features.md:80-83
 // ai:docs/features.md:120-125
 // ai:server/Cargo.toml:25-27,59,82
+// praxis-ai-core:crates/server/Cargo.toml:146
 // ai:docs/architecture/opentelemetry.md:3-12
 // ai:docs/architecture/opentelemetry.md:18-40
 // ai:docs/filters/observability/time_to_first_token.md:6-24
@@ -67,7 +68,7 @@ The AI gateway gates the second answer behind `admin.readiness: upstreams` (`pra
 A passing readiness check can coexist with a degraded cluster.
 
 | `/metrics`
-| Request and connection counts, durations, and proxy errors over the scrape window (`praxis-ai-core:docs/operating/observability.md:66-71`).
+| Request and connection counts, durations, and proxy errors (`praxis-ai-core:docs/operating/observability.md:66-71`, `praxis-ai-core:docs/operating/observability.md:106-130`).
 | Business outcomes, tenant authorization, or which resolved peer served a request.
 
 | Access logs
@@ -75,7 +76,7 @@ A passing readiness check can coexist with a degraded cluster.
 | Records dropped by a full sink queue, or an audit-grade record of every request (`praxis-ai-core:docs/operating/observability.md:522-539`).
 
 | Traces
-| Per-request spans when the binary is built with tracing and the request is sampled (`praxis-ai-core:docs/operating/tracing.md:89-97`).
+| Per-request spans when the binary is built with tracing and the request is sampled (`praxis-ai-core:docs/operating/tracing.md:3-5`, `praxis-ai-core:docs/operating/tracing.md:89-97`).
 | Unsampled requests, request bodies, credentials, and Authorization or cookie headers.
 
 | Time to first token
@@ -83,7 +84,7 @@ A passing readiness check can coexist with a degraded cluster.
 | Non-streaming responses, failed responses, or total response latency.
 
 | Token counters
-| Provider-reported token counts for allowlisted tenants and models (`ai:docs/filters/observability/token_usage_metrics.md:6-10`).
+| Token counts for allowlisted tenants and models (`ai:docs/filters/observability/token_usage_metrics.md:6-10`).
 | Billing-grade settlement, unauthenticated requests, or tenant authorization (`ai:docs/filters/observability/token_usage_metrics.md:10-12`).
 |===
 
@@ -169,13 +170,13 @@ The health and metrics listener has no loopback check, so bind it to a specific 
 
 A loopback listener also answers `421` on every path unless `Host` is a loopback IP literal or `localhost`.
 A request without a `Host` header is served.
-This blocks browser DNS rebinding, so point probes and scrapers at `127.0.0.1`, `[::1]`, or `localhost` (`praxis-ai-core:docs/operating/observability.md:22-26`, `praxis:docs/operating/observability.md:32-37`).
+This blocks browser DNS rebinding, so point probes and scrapers at `127.0.0.1`, `[::1]`, or `localhost` (`praxis-ai-core:docs/operating/observability.md:22-26`, `praxis:docs/operating/observability.md:59-64`).
 
 The management API changes log verbosity without a restart by layering temporary overlays on the startup baseline.
 A `PUT` sets a global or per-module overlay, `GET` reads the baseline and active overlays, `HEAD` returns the same without a body, and `DELETE` clears an overlay before its timer expires.
 Overlays revert after `duration_secs`, which defaults to 300 seconds and has a maximum of 86400 (`praxis-ai-core:docs/operating/observability.md:37-64`).
 
-[WARNING]
+[CAUTION]
 ====
 The admin API has no authentication, so loopback binding is its access control.
 A non-loopback address is a validation error unless `insecure_options.allow_public_admin: true` is set.
@@ -185,10 +186,10 @@ The health and metrics listener has no authentication either and has no loopback
 == Metrics
 
 `/metrics` returns Prometheus text exposition format with content type `text/plain; version=0.0.4; charset=utf-8` (`praxis-ai-core:docs/operating/observability.md:369-370`).
-The standalone proxy uses the same exposition format (`praxis:docs/operating/observability.md:731-733`).
+The standalone proxy uses the same exposition format (`praxis:docs/operating/observability.md:591-593`).
 
 HTTP request and TCP connection metrics are always on when admin is enabled.
-Per-filter duration histograms are opt-in with `metrics.filter_duration: true`.
+Per-filter duration histograms are opt-in with `metrics.filter_duration: true`, and the resulting `praxis_filter_duration_seconds` histogram names the filter and phase (`praxis-ai-core:docs/operating/observability.md:344-348`).
 Recorder upkeep runs every five seconds while admin is enabled, independent of scrapes, so histogram buffers drain even when nobody scrapes (`praxis-ai-core:docs/operating/observability.md:66-71`).
 
 The request metrics use these names (`praxis-ai-core:docs/operating/observability.md:73-130`):
@@ -201,7 +202,7 @@ The request metrics use these names (`praxis-ai-core:docs/operating/observabilit
 The metrics cannot tell you everything about a request path.
 Overload rejections appear only in `praxis_overload_rejects_total`, not in `praxis_errors_total` (`praxis-ai-core:docs/operating/observability.md:127-130`).
 The `endpoint` label on `praxis_upstream_requests_total` is the configured address, not the resolved peer, so DNS does not grow cardinality, and series are never removed even across reloads (`praxis-ai-core:docs/operating/observability.md:231-250`).
-Overload pressure gauges are published only when `runtime.overload_gauges` is true and only on `admin.metrics_address`; `admin.address` answers `/metrics` with `404`, and `/api/stats` omits them (`praxis-ai-core:docs/operating/observability.md:158-163`).
+Overload pressure gauges such as `praxis_overload_pressure` are published only when `runtime.overload_gauges` is true and only on `admin.metrics_address`; `admin.address` answers `/metrics` with `404`, and `/api/stats` omits them (`praxis-ai-core:docs/operating/observability.md:158-163`).
 
 Every label dimension is on by default.
 Disabling a dimension merges series that differed only by that dimension, and the label set is read once at startup, so changing it needs a restart (`praxis-ai-core:docs/operating/observability.md:305-340`).
@@ -212,7 +213,7 @@ For the AI image's built-in default, the same listener is `127.0.0.1:9901` (`ai:
 
 === Check the health and metrics endpoints
 
-The steps use the container names and published ports from xref:./deploy-proxy.adoc[Deploy the standalone proxy] and xref:./deploy-gateway.adoc[Deploy the AI gateway].
+The steps use the container names and admin listener ports from xref:./deploy-proxy.adoc[Deploy the standalone proxy] and xref:./deploy-gateway.adoc[Deploy the AI gateway].
 The health and metrics listeners bind to loopback inside each container, so each check execs into the running container.
 
 . Check liveness on the standalone proxy.
@@ -235,9 +236,9 @@ Check: the scrape succeeds and returns a body.
 ----
 podman exec praxis-proxy wget -qO- http://127.0.0.1:9902/metrics
 ----
-// expect: exit 0
+// expect: contains "praxis_http_requests_total"
 +
-`/metrics` returns Prometheus text exposition format (`praxis:docs/operating/observability.md:731-733`).
+`/metrics` returns Prometheus text exposition format (`praxis:docs/operating/observability.md:591-593`).
 
 . Check liveness on the AI gateway.
 +
@@ -271,7 +272,7 @@ Check: the scrape succeeds and returns a body.
 ----
 podman exec praxis-ai wget -qO- http://127.0.0.1:9901/metrics
 ----
-// expect: exit 0
+// expect: contains "praxis_http_requests_total"
 +
 The AI gateway exposes its filter metrics on the admin `/metrics` endpoint (`ai:docs/filters/observability/token_usage_metrics.md:6-12`).
 
@@ -328,10 +329,11 @@ Build it with:
 
 [source,bash]
 ----
-cargo build --release -p praxis-ai-proxy --features opentelemetry
+cargo build --release -p praxis-ai-proxy --features opentelemetry,praxis-protocol/otel,praxis-filter/otel
 ----
 
 (`ai:docs/architecture/opentelemetry.md:5-8`)
+The AI server forwards only its own `opentelemetry` marker, which enables AI spans but no core exporter, so the build also names the core `otel` features (`ai:server/Cargo.toml:82`, `praxis-ai-core:crates/server/Cargo.toml:146`).
 
 The standard AI image is built from `full`, which currently contains `standard`, and `opentelemetry` is a separate opt-in feature (`ai:docs/features.md:80-83,120-125`, `ai:server/Cargo.toml:25-27,59,82`).
 So AI routing spans also need a source build, not the release image.
@@ -358,7 +360,7 @@ Configuring `telemetry` or adding an OTel-gated filter to an image without those
 
 == Time to first token and token counters
 
-The AI gateway adds two observability filters, and neither is behind an extra Cargo feature (`ai:filters/src/register.rs:236-241,274-281`).
+The AI gateway adds two of its observability filters, and neither is behind an extra Cargo feature (`ai:filters/src/register.rs:236-241,274-281`).
 
 `time_to_first_token` measures time-to-first-token for streaming AI responses (`ai:docs/filters/observability/time_to_first_token.md:6`).
 It activates only for successful `text/event-stream` responses, records the elapsed time on the first non-empty body chunk, and deactivates for the rest of the response (`ai:docs/filters/observability/time_to_first_token.md:8-10`).
@@ -387,7 +389,7 @@ Declare it before `token_count`, because response hooks run in reverse order and
 The token counters cannot tell you about unauthenticated requests, and an overflow label loses the tenant or model identity that produced it.
 Prometheus labels do not provide tenant authorization or billing-grade accounting (`ai:docs/filters/observability/token_usage_metrics.md:12`).
 
-[WARNING]
+[CAUTION]
 ====
 The admin `/metrics` endpoint is an operator boundary.
 Protect it with network policy and authentication.
