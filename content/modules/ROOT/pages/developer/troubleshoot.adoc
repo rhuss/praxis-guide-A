@@ -142,7 +142,7 @@ Read the body and `Retry-After` before you back off.
 External metering rejects an over-budget request with 429 and the body `token budget exhausted`, before provider dispatch.
 The experimental `token_rate_limit` filter hard-denies with 429 when a reservation cannot be made.
 A policy rate-limit denial can use 429 with only `limit`, `remaining`, `retry_after_seconds`, and `window_seconds`, and a positive `retry_after_seconds` sets `Retry-After`.
-A provider rate limit is an upstream error, so it carries the provider's body and appears in `praxis_upstream_requests_total` with a `4xx` status class.
+A rate limit from the provider comes back as an upstream error, so read the provider's body and check the endpoint's status class in `praxis_upstream_requests_total`.
 
 === 5xx Server Error
 
