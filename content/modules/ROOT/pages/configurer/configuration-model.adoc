@@ -1,4 +1,170 @@
 = The configuration model
-:guide-no-sources:
 
-// STUB
+// Sources:
+// praxis-ai-core:docs/operating/configuration.md:3-6
+// praxis-ai-core:docs/operating/configuration.md:8-21
+// praxis-ai-core:docs/operating/configuration.md:23-39
+// praxis-ai-core:docs/operating/configuration.md:54-65
+// praxis-ai-core:docs/operating/configuration.md:67-76
+// praxis-ai-core:docs/operating/configuration.md:77-93
+// praxis-ai-core:docs/operating/configuration.md:96-105
+// praxis-ai-core:docs/operating/configuration.md:116-117
+// praxis-ai-core:docs/operating/configuration.md:135-136
+// praxis-ai-core:docs/operating/configuration.md:183-214
+// praxis-ai-core:docs/operating/configuration.md:216-223
+// praxis-ai-core:docs/operating/configuration.md:328-338
+// praxis-ai-core:docs/filters/http/traffic_management/load_balancer.md:16-18
+// praxis-ai-core:docs/filters/http/traffic_management/load_balancer.md:26
+// praxis-ai-core:docs/filters/http/traffic_management/load_balancer.md:44
+// praxis-ai-core:docs/filters/http/traffic_management/load_balancer.md:47-48
+// praxis-ai-core:docs/filters/http/traffic_management/load_balancer.md:59
+// praxis-ai-core:docs/filters/http/traffic_management/load_balancer.md:61
+// praxis-ai-core:docs/operating/security-hardening.md:67-68
+// praxis-ai-core:docs/operating/build-features.md:3-6
+// praxis-ai-core:docs/operating/build-features.md:12-18
+// praxis-ai-core:docs/operating/build-features.md:232-236
+// praxis-ai-core:docs/filters/http/security/policy.md:6
+// praxis-ai-core:docs/filters/http/security/policy.md:98
+// praxis-ai-core:docs/filters/http/security/policy.md:100
+// praxis-ai-core:docs/filters/http/security/policy.md:107
+// ai:docs/features.md:124-125
+
+A Praxis gateway reads one YAML file, passed as a CLI argument or through the `PRAXIS_CONFIG` environment variable.
+The file declares the listeners, filter chains, filters, clusters, and shared options that the gateway runs.
+Changing behavior means editing YAML, not rebuilding the binary.
+
+== What the file declares
+
+The file has a small set of top-level sections.
+`listeners` is required and names each listener to bind.
+`filter_chains` defines the named, reusable chains.
+`clusters` holds standalone cluster definitions for health checks.
+`admin`, `body_limits`, `metrics`, `runtime`, `shutdown_timeout_secs`, `shutdown_drain_delay_secs`, and `insecure_options` set shared behavior for the process.
+
+[source,yaml]
+----
+listeners:
+  - name: web
+    address: "0.0.0.0:8080"
+    filter_chains:
+      - observability
+      - routing
+
+filter_chains:
+  - name: observability
+    filters:
+      - filter: request_id
+      - filter: access_log
+
+  - name: routing
+    filters:
+      - filter: router
+        routes:
+          - path_prefix: "/api/"
+            cluster: api
+          - path_prefix: "/"
+            cluster: web
+      - filter: load_balancer
+        clusters:
+          - name: api
+            endpoints: ["127.0.0.1:4000"]
+          - name: web
+            endpoints:
+              - "127.0.0.1:3000"
+              - "127.0.0.1:3001"
+----
+
+A listener has a required, unique `name`, an `address`, an optional `tls` block, an optional `protocol` that defaults to `http`, and a list of `filter_chains`.
+An HTTP listener needs at least one filter chain, while a TCP listener that routes through an `upstream` or a `cluster` may omit it.
+A listener's pipeline is its chains' filters concatenated in the order the listener lists the chains.
+
+Each chain has a `name` and an ordered list of `filters`.
+A filter entry names its type with `filter:` and places that filter's settings beside it.
+The settings are flat, alongside structural keys such as `name` and `conditions`, not nested under a `config:` wrapper.
+
+A cluster defines the endpoints and how to reach them.
+`clusters[]` carries the endpoint list, connection timeouts, and an optional `tls` block for upstream connections.
+`connection_timeout_ms` bounds the TCP handshake, and `read_timeout_ms` and `write_timeout_ms` bound each operation on an established connection.
+`tls` carries the CA, client certificate, SNI, and verification settings.
+
+The shared options sit at the top level.
+`admin.address` binds the management API and `admin.metrics_address` binds the health and metrics listener, and either can be set without the other.
+`insecure_options` holds development overrides, such as `allow_private_upstreams`, which lifts the private-address check for every upstream.
+
+== Validate before you apply
+
+`--validate` (or `-t`) checks a configuration without starting the server.
+It runs the startup parsing and validation path, including filter pipeline construction and ordering checks.
+It compiles built-in policies and validates access-log sink configuration.
+It binds no listener ports and starts no policy plugins or log writers, so it still checks whether the configured resources can initialize.
+It exits `0` on success, or non-zero with the error on stderr.
+
+Check: a valid configuration exits 0.
+
+[source,bash]
+----
+praxis --validate --config praxis.yaml
+----
+// expect: exit 0
+
+== What reloads and what needs a restart
+
+The gateway watches the configuration file.
+When the file changes, the server validates the new configuration, rebuilds the filter pipelines, and swaps them atomically without a restart.
+In-flight requests finish on the old pipeline and new requests use the new one.
+If the new configuration is invalid, the server logs the error and keeps the old configuration.
+
+The supported changes reload:
+
+* filter pipeline configuration
+* metrics collection settings (`metrics.filter_duration`)
+* router routes and path mappings
+* load balancer endpoints and weights
+* rate limit and circuit breaker settings
+* health check configuration
+* log level overrides (`runtime.log_overrides`)
+
+Other changes need a restart and are logged as warnings:
+
+* a listener add, remove, or address rebind
+* a listener's `max_connections`, `downstream_read_timeout_ms`, or `downstream_keepalive_timeout_ms`
+* compression module addition
+* any change to TLS enablement or a listener's `tls` block
+* startup-only `runtime` settings
+* the `admin` section
+
+A protocol change on an existing listener is rejected.
+Its handler runs only filters of the protocol it started with, so the reload is refused until the change is reverted or the process restarts.
+A change to a bound TCP listener's `upstream`, `cluster`, `tcp_session_timeout_ms`, or `tcp_max_duration_secs` is also rejected.
+The same applies to removal of a bound TCP listener and to a change to `insecure_options.allow_private_upstreams` while TCP listeners exist, because the TCP service captures these at startup.
+
+Stateful filters reset on reload.
+Expect a brief burst window for rate limiters and a closed circuit for circuit breakers right after a reload.
+
+== Build features and runtime configuration
+
+Which filters exist in the running binary is decided at build time, not in YAML.
+Praxis is composed with Cargo features, and the standard binary includes hot-reload, the admin surface, and the `policy` filter with all supported builtins.
+
+The YAML decides which of those compiled filters run.
+Building with `admin-api` does not start the admin endpoints; they bind only when `admin.address` or `admin.metrics_address` is configured.
+Likewise, a listener's `hot_reload: true` key takes effect only in a binary built with `config-reload`.
+
+A configuration that names a filter the binary was built without fails at startup with an unknown filter type error.
+Removing a filter entry therefore changes the pipeline, not the binary, and adding an entry cannot supply a feature the build left out.
+
+== The policy filter and its policy document
+
+The `policy` filter embeds the Praxis Policy Engine in the pipeline, and it reads a separate file.
+Its required `config_path` field points at the policy document, which declares plugins, routes, and identity-source declarations.
+The gateway configuration and the policy document are therefore two files.
+The filter entry sets `config_path` and the filter's options, and the referenced YAML holds the rules.
+
+The filter loads the policy document once at construction and rejects a misconfigured policy at server startup, rather than at the first request.
+
+== Where to go next
+
+xref:./route-http.adoc[Route HTTP traffic with the proxy] builds a router and load balancer pipeline for the standalone proxy.
+xref:./route-ai.adoc[Route AI requests to providers and models] selects provider backends by API format, model, or MCP tool name.
+xref:../architecture/listeners-chains-filters.adoc[Listeners, filter chains, and filters] explains how the declared chains become one runtime pipeline.
+xref:../admin/config-lifecycle.adoc[Configuration lifecycle] covers how a validated configuration reaches a running instance.

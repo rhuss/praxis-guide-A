@@ -109,6 +109,11 @@ rules:
       - 'experimental'
       - 'xref:\.\./admin/index\.adoc'
       - 'xref:\./configuration-model\.adoc'
+  - glob: content/modules/ROOT/pages/configurer/configuration-model.adoc
+    require:
+      - '--validate'
+      - 'xref:\.\./admin/config-lifecycle\.adoc'
+      - 'reload'
   - glob: content/modules/ROOT/pages/**/*.adoc
     forbid:
       - '\bdocker\s+(run|pull|network|rm|exec)\b'
