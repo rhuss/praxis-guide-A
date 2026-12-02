@@ -29,6 +29,8 @@
 // praxis-ai-core:docs/filters/http/security/policy.md:100
 // praxis-ai-core:docs/filters/http/security/policy.md:107
 // ai:docs/features.md:124-125
+// ai:docs/getting-started/quickstart.md:61-75
+// praxis:docs/architecture/overview.md:33
 
 The gateway reads one main YAML file, passed as a CLI argument or through the `PRAXIS_CONFIG` environment variable.
 The file declares the listeners, filter chains, filters, clusters, and shared options that the gateway runs.
