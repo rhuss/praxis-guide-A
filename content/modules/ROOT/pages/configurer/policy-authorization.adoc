@@ -1,4 +1,418 @@
 = Authorize models, tools, and resources
-:guide-no-sources:
 
-// STUB
+// Sources:
+// policy:docs/content/llm-routes.md:3-7
+// policy:docs/content/llm-routes.md:9-34
+// policy:docs/content/llm-routes.md:36-48
+// policy:docs/content/llm-routes.md:50-101
+// policy:docs/content/llm-routes.md:103-110
+// policy:docs/content/llm-routes.md:139-145
+// policy:docs/content/llm-routes.md:160-180
+// policy:docs/content/llm-routes.md:182-195
+// policy:docs/content/llm-routes.md:233
+// policy:docs/content/http-routing.md:3-9
+// policy:docs/content/http-routing.md:11-49
+// policy:docs/content/http-routing.md:51-68
+// policy:docs/content/http-routing.md:70-85
+// policy:docs/content/http-routing.md:192-200
+// policy:docs/content/apl/index.md:3-10
+// policy:docs/content/apl/index.md:30-46
+// policy:docs/content/apl/index.md:48-51
+// policy:docs/content/apl/index.md:53-66
+// policy:docs/content/apl/index.md:72-87
+// policy:docs/content/apl/index.md:94-130
+// policy:docs/content/apl/effects.md:3-20
+// policy:docs/content/apl/effects.md:22-42
+// policy:docs/content/apl/effects.md:44-64
+// policy:docs/content/apl/pdp.md:3-7
+// policy:docs/content/apl/pdp.md:17-20
+// policy:docs/content/apl/pdp.md:22-57
+// policy:docs/content/apl/pdp.md:65-88
+// policy:docs/content/apl/pdp.md:90-97
+// policy:docs/content/apl/pdp.md:99-121
+// policy:docs/content/apl/pdp.md:127-138
+// policy:docs/content/apl/pdp.md:140-162
+// policy:docs/content/apl/pdp.md:167-201
+// policy:docs/content/apl/pdp.md:203-268
+// policy:docs/content/apl/pdp.md:270-288
+// policy:docs/content/apl/pdp.md:323-333
+// policy:docs/content/apl/pdp.md:335-355
+// policy:docs/content/patterns.md:3-24
+// policy:docs/content/patterns.md:90-94
+// praxis-ai-core:docs/filters/http/security/policy.md:6
+// praxis-ai-core:docs/filters/http/security/policy.md:34
+// praxis-ai-core:docs/filters/http/security/policy.md:50
+// praxis-ai-core:docs/filters/http/security/policy.md:52
+// praxis-ai-core:docs/filters/http/security/policy.md:54
+// praxis-ai-core:docs/filters/http/security/policy.md:74
+// praxis-ai-core:docs/filters/http/security/policy.md:119-120
+// praxis-ai-core:docs/operating/configuration.md:25-33
+// ai:docs/getting-started/quickstart.md:61-79
+// ai:docs/operations/README.md:22-25
+
+A route selects the operation it governs by a `tool:`, `resource:`, `prompt:`, or `llm:` name, or by the request line for an `http:` route.
+The rules on that route decide who may run the operation and what the engine does next.
+This page covers rule structure, the attributes a rule reads, and the decision points that hand a fine-grained call to Cedar, CEL, or OPA.
+It also covers what happens to a model that is missing, unlisted, or ambiguous.
+This page targets the AI gateway, whose `policy` filter embeds the Praxis Policy Engine in the gateway process.
+xref:./policy-model.adoc[The policy model and a first policy] covers the policy document, the first route, and the Policy Engine release each image carries.
+xref:./policy-identity.adoc[Identity, trust boundaries, and delegation] covers the identity attributes and delegation.
+
+== Rule forms and effects
+
+Each entry in `authorization.pre_invocation:` or `authorization.post_invocation:` is a rule.
+Two forms exist.
+`require(predicate)` denies unless the predicate holds.
+`predicate: effect` runs the effect when the predicate holds.
+`require(a, b)` denies if either part is false, an implicit and, and `require(a | b)` denies only if both parts are false.
+
+A predicate reads attributes resolved from the caller's identity and request context.
+It can be a bare attribute, a comparison, a set membership test, an existence test, a containment test, or a logical composition.
+Precedence is `()` then `!` then `&` then `|`.
+
+[source,yaml]
+----
+routes:
+  - tool: get_employee
+    authorization:
+      pre_invocation:
+        - "require(authenticated)"
+        - "require(role.hr | role.security)"
+----
+
+`deny` takes an optional reason and code, as in `deny('reason')` or `deny('reason', 'code')`, and the code reaches the caller and the audit log.
+
+An `authorization:` phase is not only a gate.
+Alongside a decision, it can carry `taint(...)`, `delegate(...)`, and `run(...)` effects, which run as part of the phase.
+
+Effects run top to bottom.
+The first `deny` halts the phase and every later phase, so nothing reaches the backend after a deny in `args` or `authorization.pre_invocation`.
+Order cheap gates first and expensive effects last, because a denied request then avoids the later work.
+
+[source,yaml]
+----
+authorization:
+  pre_invocation:
+    - "require(team.engineering | team.security)"   # cheap
+    - cedar:
+        action: 'Action::"read"'
+        resource:
+          type: Repo
+          id: ${args.repo_name}
+----
+
+That layering also appears as an authoring pattern: attribute gate first, then a PDP call, then the most expensive effect.
+A deny at any layer halts the rest, so a request a later layer would reject never reaches that layer.
+A defense-in-depth policy combines an attribute gate, a PDP relationship check, a PII scan on output, session taint, and an audit record, and the operation must pass every layer.
+
+== Attributes a rule reads
+
+On an `llm:` route, `pre_invocation` runs at `cmf.llm_input` before the request reaches the model, and `post_invocation` runs at `cmf.llm_output` after the model answers and before the caller sees it.
+The attribute bag carries these families.
+
+[cols="2,3",options="header"]
+|===
+| Key | What it holds
+
+| `args`, `args.<field>`
+| The message's text parts, concatenated, or the arguments of the message's first tool call when it carries one instead of text
+
+| `result`, `result.<field>`
+| The completion's text parts, concatenated, or the content of the message's first tool result
+
+| `llm.model.id`, `llm.model.provider`, `llm.model.capabilities`
+| Model identity from `LLMExtension`; capabilities is always present and empty rather than absent
+
+| `llm.input.*`
+| Normalized request facts such as `offered_tools`, `stop_sequences`, `tool_choice`, `max_tokens`, `temperature`, and `instructions_digest`
+
+| `llm.output.*`
+| Completion facts such as `stop_reason`, the model that actually answered, token usage, and latency
+
+| `agent.*`
+| Agent, session, conversation, and turn facts from `AgentExtension`
+
+| `subject.*`, `role.*`, `perm.*`, `claim.*`, security labels, the delegation chain, `meta.*`
+| Identity and entity metadata, the same on an `llm:` route as on any other
+|===
+
+The `llm.*` keys from `llm.input.offered_tools` down exist only when the host reported the request.
+Within a reported request, the two sets are always present and the scalars are present only when the request set them.
+The host passes extensions per invocation, so an after-call key is present only if the host sets it again on `cmf.llm_output`.
+
+An `llm:` route matches the name against `meta.entity_type: llm` and `meta.entity_name: <model>`, not against `llm.model.id`.
+A host that does not set both on the input and output hook matches no `llm:` route.
+
+For an ordinary chat turn, `args` and `result` hold the whole text as one string.
+`==` and `!=` work on that string, but `contains` tests set membership and is always false on a string.
+`args contains 'password'` therefore never matches; inspecting the text is a plugin's job or a field pipeline's.
+
+== Missing keys and unreported requests
+
+A predicate on a key the bag does not hold is false for presence, equality, membership, and order.
+It is true for `!=`, `!key`, `!exists(...)`, and `not in`.
+On an `llm:` route this decides what happens when the host did not report the request.
+
+[cols="3,1",options="header"]
+|===
+| Rule | Unreported request
+
+| `llm.input.offered_tools contains 'send_email': deny`
+| Does not fire
+
+| `llm.input.max_tokens > 4096: deny`
+| Does not fire
+
+| `llm.input.instructions_digest != '<digest>': deny`
+| Fires
+
+| `!exists(llm.input.offered_tools): deny`
+| Fires
+|===
+
+A policy that must not pass a request it cannot see adds the last rule.
+The same holds for a key that a reported request leaves out.
+`llm.input.forced_tool` is written only when the request forces a tool, so `llm.input.forced_tool not in data.approved_tools: deny` denies every request that forces none.
+Pair the value with the key's presence instead: `exists(llm.input.forced_tool) & llm.input.forced_tool not in data.approved_tools: deny`.
+
+== Route selectors and precedence
+
+`llm:` takes a model name, a list of names, or a glob.
+Only one `llm:` route runs per request, and `*` loses to any name or pattern.
+An `llm: "*"` route stays for the models no other route names.
+A scan that must run for every model belongs under `global.defaults.llm`, which every `llm:` route stacks onto, not on the `*` route.
+
+An `http:` route selects on the request line.
+A bare path or a list of paths matches exactly.
+The map form takes exactly one of `path:` or `path_prefix:`, optionally narrowed by `method:`, and any other key in that map is a load error.
+
+When more than one `http:` route could match, an exact path outranks a prefix, a longer prefix outranks a shorter one, and a narrower method set breaks a remaining tie.
+Exact paths compare byte for byte, so `/admin` and `/admin/` are different paths.
+A prefix drops one trailing slash at parse time and matches on segment boundaries, so `/api` does not match `/apidocs`.
+
+A request that matches no `http:` route falls through to global policy.
+A configuration that declares `http:` routes without a catch-all is reported at load.
+The root prefix `path_prefix: /` writes that catch-all.
+
+`http:` routes require the default `dispatch: policy`; under `dispatch: hooks` a `routes:` block is a load error.
+
+== Unknown, unlisted, and ambiguous models
+
+Missing, unlisted, and ambiguous models fail closed by default.
+`llm.require_route` is enabled by default and denies a model that no `llm:` route selects.
+`llm.require_model` is enabled by default and denies a body with no usable top-level `model`.
+
+A bodyless request such as `GET /v1/models` carries no model, so the model gate does not apply.
+It runs the policy's HTTP authorization, delegation, and request assertions instead.
+A matching `http:` route applies, and the `global` rules apply otherwise.
+An inference policy with neither HTTP rules nor request assertions admits that request on identity.
+
+A model outside a route's selector matches no route, so none of that route's rules run.
+With `llm.require_route` enabled, that model is denied.
+For a request the host could not fully report, the missing-key rules above decide the outcome, and `!exists(...): deny` is the guard that refuses it.
+
+== Relationship checks with Cedar, CEL, and OPA
+
+APL predicates handle roles, permissions, scopes, and comparisons well.
+They are a poor fit for relationship questions such as whether a user is on the team that owns a repository, and for policy already maintained in a dedicated engine.
+For those, a rule calls a Policy Decision Point.
+
+A PDP call is an effect in `authorization.pre_invocation:`.
+It names a dialect, passes the request, and can carry `on_allow:` and `on_deny:` reactions.
+`on_allow` runs when the engine permits and `on_deny` runs when it denies.
+Without an `on_deny`, a PDP denial halts the phase on its own.
+
+Cedar, CEL, and OPA each ship as a builtin resolver.
+Cedar ships as `cedar-direct`, CEL as `cel` with safe bounded expressions, and OPA as `opa` with embedded Rego through regorus and no sidecar.
+
+A Cedar step expresses a relationship decision over entities.
+The cheap APL gate runs first, and only if it passes does the engine evaluate the Cedar policy.
+
+[source,yaml]
+----
+authorization:
+  pre_invocation:
+    - "require(team.engineering | team.security)"
+    - cedar:
+        action: 'Action::"read"'
+        resource:
+          type: Repo
+          id: ${args.repo_name}
+          attributes:
+            visibility: ${args.visibility}
+        on_deny:
+          - "deny('not permitted by repo policy', 'cedar_denied')"
+----
+
+The Cedar policy itself lives under `global.pdp`.
+
+[source,yaml]
+----
+global:
+  pdp:
+    - kind: cedar-direct
+      policy_text: |
+        @id("engineering-internal-repos")
+        permit(principal, action == Action::"read", resource is Repo)
+        when {
+          principal.roles.contains("engineer") &&
+          resource.visibility == "internal"
+        };
+
+        @id("security-team-any-repo")
+        permit(principal, action == Action::"read", resource is Repo)
+        when { principal.roles.contains("security") };
+----
+
+CEL is the lightest option for inline boolean policy.
+
+[source,yaml]
+----
+authorization:
+  pre_invocation:
+    - cel: { expr: "subject.department == 'compliance' || 'admin' in subject.roles" }
+----
+
+OPA suits a decision already written as Rego.
+This guard rejects an inference request when an entry in `tools[]` has a `type` that matches no allowed pattern, and `require_llm_request: true` denies a request with no document before the engine runs.
+
+[source,yaml]
+----
+global:
+  pdp:
+    - kind: opa
+      modules:
+        - |
+          package ssrf
+
+          allowed_types := ["^function$", "^code_execution_[0-9]+$"]
+
+          default allow := false
+
+          allow if {
+              input.llm.request
+              not unlisted_tool
+          }
+
+          unlisted_tool if {
+              some t in input.llm.request.tools
+              not type_allowed(t)
+          }
+
+          type_allowed(t) if {
+              some pattern in allowed_types
+              regex.match(pattern, t.type)
+          }
+routes:
+  - llm: "*"
+    authorization:
+      pre_invocation:
+        - opa:
+            query: data.ssrf.allow
+            require_llm_request: true
+----
+
+The attribute bag holds scalars and string sets, so it cannot carry a list of objects such as an LLM request's `tools`.
+OPA, CEL, and Cedar receive two JSON values beside the bag, while APL predicates keep reading the flat bag.
+
+[cols="1,2,2",options="header"]
+|===
+| Name | Where it is set | What it holds
+
+| `llm.request`
+| Any route whose host supplied it, including an `http:` route that proxies inference
+| The request body as the host parsed it, from `Extensions.llm_request`
+
+| `args`
+| `tool:` routes
+| The first tool call's arguments, taken before any `args:` pipeline runs
+|===
+
+Each engine names these values as follows.
+
+[cols="1,1,1",options="header"]
+|===
+| Engine | Request body | Tool arguments
+
+| OPA
+| `input.llm.request`
+| `input.args`
+
+| CEL
+| `llm.request`
+| `args`
+
+| Cedar
+| `context.llm.request`
+| `context.args`
+|===
+
+On an `llm:` route, only a request attributed to a model carries `llm.request`.
+A request with no usable top-level `model`, a JSON-RPC envelope, or `mcp.method` metadata carries none.
+CEL and Cedar deny when a rule reads it, and an OPA boolean or object decision denies, but an OPA deny set needs its own guard.
+
+== Absent values and engine differences
+
+The engines treat an absent document differently, so the safe form differs by engine.
+
+OPA treats an absent document as undefined.
+An explicit `null` is a present value.
+A boolean `allow` with `default allow := false` denies an absent document, a decision object denies because it is undefined, and a deny set is empty and the step allows.
+A policy that uses a deny set adds a rule that denies when the document is missing.
+
+[source,rego]
+----
+deny contains "request document missing" if not input.llm.request
+----
+
+CEL turns a reference to an absent document or a missing field into an evaluation error, and the default `on_error: deny` turns it into a deny.
+Do not set `on_error: allow` on a step that reads structured input.
+Guard an optional field with `has()`, as in `!has(llm.request.tools) || size(llm.request.tools) < 8`.
+
+Cedar drops a `null`, so `has` is false for it, and reading an absent document is a missing-attribute error.
+Any evaluation error denies the step, in a `permit` or a `forbid`.
+Guard optional paths with `has`, as in `context has llm && context.llm has request && context.llm.request has tools`.
+
+Cedar cannot hold every JSON value.
+`null` is dropped, floats and integers outside the `Long` range become strings, and arrays become sets, so Cedar cannot count or order array elements.
+An object with an `__entity`, `__extn`, or `__expr` key withholds the input and the step denies with `cedar.input_withheld` before Cedar runs.
+
+Do not use Cedar for deny-lists over `llm.request.tools`.
+`contains` over records needs an exact match on the whole record, and Cedar has no quantifier to test one field of each element.
+Write those deny-lists in OPA or CEL.
+
+Denial text reaches the client, so a PDP-generated reason names types, not values.
+CEL prints a type such as `llm.request=map`, OPA names a category and policy location, and Cedar names the policy and a category.
+Text the policy author wrote passes through unchanged.
+Do not copy payload values into your own reasons.
+
+== Write rules that stay testable
+
+A rule is testable when its failure is explicit.
+Put the cheap gate first, so a denied request never reaches a PDP call or a later effect.
+Cover a request the host cannot fully describe with `!exists(...): deny` rather than relying on a comparison that does not fire on a missing key.
+Use `require_llm_request: true` when a PDP decision depends on the request document.
+Give a deny set its own missing-document rule, and leave CEL's `on_error` at `deny` on steps that read structured input.
+
+Validate the document before starting the gateway.
+`--validate` runs the startup parsing and validation path without starting the server, binds no listener ports, and starts no policy plugins or log writers.
+It exits zero on success, or non-zero with the error on stderr.
+Validation does not test provider connectivity or permissions.
+
+Check: validation exits zero.
+
+[source,bash,subs="attributes+"]
+----
+podman run --rm --platform linux/amd64 \
+  -v "$PWD/praxis-ai.yaml:/etc/praxis/praxis-ai.yaml:ro" \
+  -v "$PWD/policy.yaml:/etc/praxis/policy.yaml:ro" \
+  ghcr.io/praxis-proxy/ai:{ai-version} \
+  --validate -c /etc/praxis/praxis-ai.yaml
+----
+// expect: exit 0
+
+== Read next
+
+xref:./policy-identity.adoc[Identity, trust boundaries, and delegation] adds the identity plugins that make `authenticated` true and covers delegation.
+xref:./policy-data-audit.adoc[Data controls, audit, and testing] covers the data controls and audit records that sit beside authorization.
+xref:./route-ai.adoc[Route AI requests to providers and models] places these routes beside the gateway's routing filters.
