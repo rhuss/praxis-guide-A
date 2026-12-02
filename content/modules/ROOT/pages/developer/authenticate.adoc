@@ -81,7 +81,8 @@ The route and its filters decide between three patterns.
 
 A native passthrough route forwards the caller's credential header to the provider and holds no credentials of its own.
 When the gateway owns the upstream credential on the Anthropic passthrough route, the chain removes `authorization` as well, so an SDK v2 caller's Bearer key cannot also reach Anthropic and authenticate as the caller.
-The Chat Completions to Messages translation removes both `authorization` and `x-api-key`, because a Chat Completions backend cannot tell an Anthropic key from its own token, and has `credential_inject` add the provider key.
+The Messages to Chat Completions translator removes both credential forms itself, because a Chat Completions backend cannot tell an Anthropic key from its own token.
+The Chat Completions to Messages translation removes `authorization` and `x-api-key` and has `credential_inject` add the provider key.
 
 The `policy` filter authenticates callers with `identity/jwt` for verified JWTs, including OIDC tokens and SPIFFE JWT-SVIDs, or `identity/api-key` for opaque keys.
 `basic_auth` is the older gateway authentication filter: it extracts the `Authorization: Basic` header, validates it against its credential source, and returns 401 with `WWW-Authenticate: Basic realm="..."` on failure.
