@@ -1,4 +1,199 @@
 = Deploy the standalone proxy
-:guide-no-sources:
 
-// STUB
+// Sources:
+// praxis:docs/release.md:107-122
+// praxis:docs/release.md:138-160
+// praxis:docs/release.md:149-153
+// praxis:docs/release.md:205-220
+// praxis:.github/workflows/release.yaml:290,363-373
+// praxis:docs/operating/fips.md:15-31
+// praxis:docs/operating/fips.md:38-63
+// praxis:docs/operating/fips.md:88-113
+// praxis:docs/operating/configuration.md:3-5
+// praxis:docs/operating/configuration.md:24-42
+// praxis:docs/operating/configuration.md:167-204
+// praxis:docs/operating/configuration.md:230-236
+// praxis:docs/operating/security-hardening.md:12-27
+// praxis:docs/operating/security-hardening.md:112-119
+// praxis:docs/operating/security-hardening.md:144-150
+// praxis:docs/operating/security-hardening.md:235-247
+// praxis:docs/operating/health-checking.md:314-333
+// praxis:docs/operating/health-checking.md:335-374
+// praxis:docs/operating/tls.md:37-48
+// praxis:docs/filters/http/traffic_management/static_response.md:6-8
+// praxis:Containerfile:75-90
+// praxis:examples/configs/operations/container-default.yaml:1-20
+
+The standalone Praxis proxy runs from a container image on GitHub Container Registry.
+This page pins the {praxis-version} image, mounts and validates a configuration, starts the proxy, and publishes only the proxy port.
+It also shows how to tell a configuration failure from a network failure when the instance does not answer.
+
+== Choose and pin the artifact
+
+Container images are published to GitHub Container Registry as `ghcr.io/praxis-proxy/praxis` (`praxis:docs/release.md:107-122`).
+Every release publishes the immutable `:<version>` and `:sha-<hash>` tags, and a stable release later advances the moving `:<major>.<minor>` and `:latest` tags (`praxis:docs/release.md:138-160`).
+Pin the immutable version tag `{praxis-version}` so every host runs the same image.
+
+The standard image is a minimal Alpine container that runs as the non-root `praxis` user (`praxis:docs/release.md:205-220`).
+It exposes port 8080 for proxy traffic and port 9902 for health and metrics, ships a health check at `http://127.0.0.1:9902/healthy`, and keeps its configuration in `/etc/praxis` (`praxis:docs/release.md:205-220`).
+The image entrypoint runs `praxis -c /etc/praxis/config.yaml`, so the container loads the file mounted at that path (`praxis:Containerfile:75-90`).
+
+The image is built for `linux/amd64`, so every container command keeps `--platform linux/amd64` (`praxis:.github/workflows/release.yaml:290,363-373`).
+On another host architecture, keep the flag and configure AMD64 emulation in the container runtime.
+
+Every standard publish also pushes a FIPS variant under the same tags with a `-fips` suffix (`praxis:docs/release.md:149-153`).
+The FIPS image runs on `ubi9/ubi-minimal` with the same user, ports, health check, and config directory (`praxis:docs/release.md:216-220`).
+It leaves out the `policy` filter by default and expects a RHEL 9 host in FIPS mode (`praxis:docs/operating/fips.md:15-31`, `praxis:docs/operating/fips.md:38-63`).
+In a production FIPS deployment set `PRAXIS_REQUIRE_FIPS=1`, which makes startup fail unless the OpenSSL provider, the kernel, and the crypto policy all report FIPS mode (`praxis:docs/operating/fips.md:88-113`).
+
+Check: the image is present for `linux/amd64`.
+
+[source,bash,subs="attributes+"]
+----
+podman pull --platform linux/amd64 ghcr.io/praxis-proxy/praxis:{praxis-version}
+podman image inspect --format '{{.Os}}/{{.Architecture}}' ghcr.io/praxis-proxy/praxis:{praxis-version}
+----
+// expect: contains "linux/amd64"
+
+== Mount a configuration
+
+Praxis reads a single YAML file, passed as a command-line argument or set in the `PRAXIS_CONFIG` environment variable (`praxis:docs/operating/configuration.md:3-5`).
+The image keeps that file at `/etc/praxis/config.yaml`, the path its entrypoint passes to `praxis -c` (`praxis:Containerfile:75-90`).
+
+The configuration below answers every request on port 8080 with a fixed body and does not contact an upstream (`praxis:docs/filters/http/traffic_management/static_response.md:6-8`).
+Its listener binds `0.0.0.0:8080` so traffic reaches it from outside the container network namespace, and its health and metrics listener stays on loopback (`praxis:examples/configs/operations/container-default.yaml:1-20`).
+
+. Write the configuration to `praxis.yaml`.
++
+[source,yaml]
+----
+admin:
+  metrics_address: "127.0.0.1:9902"
+
+listeners:
+  - name: proxy
+    address: "0.0.0.0:8080"
+    filter_chains: [main]
+
+filter_chains:
+  - name: main
+    filters:
+      - filter: static_response
+        status: 200
+        headers:
+          - name: Content-Type
+            value: application/json
+        body: '{"status":"ok","server":"praxis"}'
+----
+
+Mount the file read-only, as the container security guidance recommends for configuration (`praxis:docs/operating/security-hardening.md:235-247`).
+
+== Validate before the first start
+
+`--validate` (`-t`) loads the file through the same parsing and validation path as startup, including filter pipeline construction and ordering checks, and binds no listener ports (`praxis:docs/operating/configuration.md:24-42`).
+It exits `0` on success, and non-zero with an error on stderr on failure (`praxis:docs/operating/configuration.md:24-42`).
+
+Check: the configuration validates and the command exits zero.
+
+[source,bash,subs="attributes+"]
+----
+podman run --rm --platform linux/amd64 \
+  -v "$PWD/praxis.yaml:/etc/praxis/config.yaml:ro,Z" \
+  ghcr.io/praxis-proxy/praxis:{praxis-version} --validate
+----
+// expect: exit 0
+
+== Start the proxy
+
+Start the container in the background and publish only the proxy port on loopback.
+
+Check: the health endpoint answers from inside the container.
+
+[source,bash,subs="attributes+"]
+----
+podman run -d --name praxis-proxy --platform linux/amd64 \
+  -p 127.0.0.1:8080:8080 \
+  -v "$PWD/praxis.yaml:/etc/praxis/config.yaml:ro,Z" \
+  ghcr.io/praxis-proxy/praxis:{praxis-version}
+podman exec praxis-proxy wget -qO- http://127.0.0.1:9902/healthy
+----
+// expect: contains '"status":"ok"'
+
+`/healthy` returns `200 OK` with `{"status":"ok"}` once the server accepts connections, and it does not check upstream health (`praxis:docs/operating/health-checking.md:314-333`).
+
+Check: a request reaches the proxy and gets the configured body.
+
+[source,bash]
+----
+curl -s http://127.0.0.1:8080/
+----
+// expect: contains '"server":"praxis"'
+
+== Expose the proxy without the admin surface
+
+The image has two listeners and only one of them belongs on a public interface.
+`admin.address` binds the management API for `/api/*`, and `admin.metrics_address` binds `/healthy`, `/ready`, and `/metrics` (`praxis:docs/operating/configuration.md:167-204`).
+Either listener can be configured without the other, and neither has authentication (`praxis:docs/operating/configuration.md:167-204`).
+The admin API must bind to a loopback address; a non-loopback address is a validation error unless `insecure_options.allow_public_admin: true` is set (`praxis:docs/operating/configuration.md:230-236`).
+The health and metrics listener has no loopback-only validation, so bind it to a specific interface and use network controls when you expose it (`praxis:docs/operating/configuration.md:230-236`).
+
+The configuration on this page sets only `admin.metrics_address` on `127.0.0.1:9902`, so the management API does not bind (`praxis:examples/configs/operations/container-default.yaml:13-20`, `praxis:docs/operating/configuration.md:167-172`).
+The `podman run` command publishes only port 8080, so the published port carries proxy traffic alone.
+
+[WARNING]
+====
+The admin API has no authentication; loopback binding is its access control (`praxis:docs/operating/security-hardening.md:112-119`).
+If you configure `admin.address`, do not publish its port.
+Do not set `insecure_options.allow_public_admin` to make it reachable from another host.
+A loopback admin or health and metrics listener also rejects requests whose `Host` is not a loopback name, which blocks DNS rebinding from a browser (`praxis:docs/operating/security-hardening.md:24-27`).
+====
+
+Check: the container publishes only the proxy port.
+
+[source,bash]
+----
+podman port praxis-proxy
+----
+// expect: contains "8080" and not-contains "9901" and not-contains "9902"
+
+When the proxy is reachable beyond loopback, terminate TLS on the listener.
+A listener takes a `tls` block with `cert_path` and `key_path` (`praxis:docs/operating/tls.md:37-48`), and the TLS guidance recommends `min_version: tls13` (`praxis:docs/operating/security-hardening.md:144-150`).
+xref:./tls.adoc[TLS, mTLS, and certificates] covers the full configuration.
+
+== Separate configuration failures from network failures
+
+A proxy that does not answer has one of three causes, and the checks above separate them.
+
+* A non-zero exit from `--validate`, with an error on stderr, is a configuration failure.
+No listener bound, so the network plays no part (`praxis:docs/operating/configuration.md:24-42`).
+* A container that starts but whose published port refuses connections is a binding or network failure.
+A listener `address` is required and has no implicit default, so a listener binds only the interface you name (`praxis:docs/operating/security-hardening.md:12-17`).
+* A container whose `/healthy` answers but whose `/ready` returns `503` has an upstream problem.
+`/ready` returns `503` when any cluster has zero healthy endpoints (`praxis:docs/operating/health-checking.md:335-374`).
+
+Check: with no health checks configured, readiness reports ok.
+
+[source,bash]
+----
+podman exec praxis-proxy wget -qO- http://127.0.0.1:9902/ready
+----
+// expect: contains '"status":"ok"'
+
+== Clean up
+
+Check: the container is gone.
+
+[source,bash]
+----
+podman rm -f praxis-proxy
+podman ps -a --filter name=praxis-proxy --format '{{.Names}}'
+----
+// expect: not-contains "praxis-proxy"
+
+== Where to go next
+
+* xref:./tls.adoc[TLS, mTLS, and certificates] terminates and re-encrypts TLS per listener and per cluster.
+* xref:./health-observability.adoc[Health, admin endpoints, and observability] covers readiness, metrics, and the loopback management API.
+* xref:./config-lifecycle.adoc[Configuration lifecycle] turns a validated file into a reload or a restart.
+* xref:./deploy-gateway.adoc[Deploy the AI gateway] applies the same artifact and mount model to Praxis AI.
+* xref:../reference/configuration.adoc[Configuration quick reference] lists the configuration keys this page uses.

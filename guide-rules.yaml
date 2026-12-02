@@ -181,6 +181,14 @@ rules:
       - 'Kubernetes'
       - 'xref:\./deploy-proxy\.adoc'
       - 'xref:\./deploy-gateway\.adoc'
+  - glob: content/modules/ROOT/pages/admin/deploy-proxy.adoc
+    require:
+      - 'podman'
+      - '\{praxis-version\}'
+      - '\[WARNING\]'
+      - '^Check:'
+    forbid:
+      - '\bdocker\b'
   - glob: content/modules/ROOT/pages/**/*.adoc
     forbid:
       - '\bdocker\s+(run|pull|network|rm|exec)\b'
