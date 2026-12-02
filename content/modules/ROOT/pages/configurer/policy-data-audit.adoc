@@ -1,4 +1,975 @@
 = Data controls, audit, and testing
-:guide-no-sources:
 
-// STUB
+// Sources:
+// praxis-ai-core:docs/filters/http/security/policy.md:26
+// praxis-ai-core:docs/filters/http/security/policy.md:30
+// praxis-ai-core:docs/filters/http/security/policy.md:82
+// praxis-ai-core:docs/filters/http/security/policy.md:86
+// praxis-ai-core:docs/filters/http/security/policy.md:98-100
+// praxis-ai-core:docs/filters/http/security/policy.md:106
+// praxis-ai-core:docs/filters/http/security/policy.md:107
+// praxis-ai-core:docs/filters/http/security/policy.md:110
+// praxis-ai-core:docs/filters/http/security/policy.md:129-140
+// praxis-ai-core:docs/security/policy-enforcement.md:3-8
+// praxis-ai-core:docs/security/policy-enforcement.md:67-73
+// praxis-ai-core:docs/security/policy-enforcement.md:140-143
+// praxis-ai-core:docs/security/policy-enforcement.md:152-161
+// praxis-ai-core:docs/operating/configuration.md:25-39
+// ai:docs/getting-started/quickstart.md:59-79
+// policy:docs/content/apl/tainting.md:1-7
+// policy:docs/content/apl/tainting.md:9-16
+// policy:docs/content/apl/tainting.md:18-35
+// policy:docs/content/apl/tainting.md:37-40
+// policy:docs/content/apl/tainting.md:42-60
+// policy:docs/content/apl/tainting.md:62-85
+// policy:docs/content/apl/tainting.md:87-93
+// policy:docs/content/apl/restrict.md:1-14
+// policy:docs/content/apl/restrict.md:16-24
+// policy:docs/content/apl/restrict.md:34-66
+// policy:docs/content/apl/restrict.md:68-86
+// policy:docs/content/apl/restrict.md:88-123
+// policy:docs/content/apl/restrict.md:125-146
+// policy:docs/content/apl/restrict.md:148-159
+// policy:docs/content/apl/restrict.md:175-195
+// policy:docs/content/apl/elicitation.md:1-8
+// policy:docs/content/apl/elicitation.md:19-54
+// policy:docs/content/apl/elicitation.md:56-75
+// policy:docs/content/apl/elicitation.md:78-102
+// policy:docs/content/apl/elicitation.md:104-115
+// policy:docs/content/apl/elicitation.md:117-149
+// policy:docs/content/apl/elicitation.md:151-172
+// policy:docs/content/apl/elicitation.md:176-216
+// policy:docs/content/apl/elicitation.md:244-248
+// policy:docs/content/apl/elicitation.md:285-315
+// policy:docs/content/apl/elicitation.md:317-341
+// policy:docs/content/apl/elicitation.md:343-349
+// policy:docs/content/auditing.md:8-25
+// policy:docs/content/auditing.md:27-40
+// policy:docs/content/auditing.md:42-63
+// policy:docs/content/auditing.md:65-77
+// policy:docs/content/auditing.md:79-96
+// policy:docs/content/auditing.md:98-113
+// policy:docs/content/auditing.md:135-152
+// policy:docs/content/auditing.md:154-168
+// policy:docs/content/auditing.md:201-235,275-277
+// policy:docs/content/auditing.md:279-300
+// policy:docs/content/auditing.md:301-312
+// policy:docs/content/auditing.md:325-376
+// policy:docs/content/auditing.md:378-396
+// policy:docs/content/auditing.md:404-439
+// policy:docs/content/auditing.md:441-456
+// policy:docs/content/auditing.md:458-490
+// policy:docs/content/auditing.md:507-564
+// policy:docs/content/auditing.md:597-617
+// policy:docs/content/testing.md:1-4
+// policy:docs/content/testing.md:6-19
+// policy:docs/content/testing.md:21-38
+// policy:docs/content/testing.md:40-59
+// policy:docs/content/testing.md:61-81
+// policy:docs/content/testing.md:83-94
+// policy:docs/content/testing.md:184-209
+// policy:docs/content/testing.md:252-259
+// policy:docs/content/testing.md:323-336
+
+The `policy` filter of the AI gateway embeds the Praxis Policy Engine (PPE) and enforces data controls in the policy document.
+It redacts sensitive fields, restricts where a request may run, and carries a decision across requests as session taint.
+It can also hold a sensitive operation for out-of-band human approval, and it records every decision it reaches.
+This page configures those controls, turns on auditing, and ends with a test plan to run before the gateway takes traffic.
+The AI gateway must already be running.
+xref:./policy-model.adoc[The policy model and a first policy] covers the document itself and the engine release each image carries.
+xref:../architecture/policy-evaluation.adoc[Policy evaluation] gives the pipeline view of where these controls sit.
+
+== Session taint
+
+Some controls cannot be decided from one request.
+"Do not send anything externally after reading secret data" depends on what the session did earlier.
+PPE tracks that history as session taint: labels attached to a session that a later policy can read.
+That is how the engine enforces information-flow control, including write-down prevention.
+
+A caller reads compensation data and then asks the agent to send an email.
+The email body is clean, but the session has handled secret data, and an external send is a write-down.
+A content scan of the email would not catch it, so the control has to live in state the model cannot see.
+
+A `taint` effect attaches a label.
+The route that reads compensation marks the session:
+
+[source,yaml]
+----
+routes:
+  - tool: get_compensation
+    authorization:
+      pre_invocation:
+        - "require(role.hr)"
+        - "taint(secret, session)"
+    result:
+      ssn: "str | redact(!perm.view_ssn)"
+----
+
+`taint(secret, session)` records the label `secret` for the rest of the session.
+Labels are monotonic: once set, they persist.
+The second argument is the scope.
+
+[cols="1,3",options="header"]
+|===
+| Scope | Lifetime
+
+| `session`
+| Persists for the whole session, across requests.
+
+| `message`
+| Applies to the current message only.
+|===
+
+A later route in the same session refuses on the label even when its payload is clean:
+
+[source,yaml]
+----
+routes:
+  - tool: send_email
+    authorization:
+      pre_invocation:
+        - "require(perm.email_send)"
+        - "security.labels contains \"secret\": deny('session touched secret data', 'session_tainted')"
+----
+
+The email is denied because the session is tainted, not because of anything in its body.
+The decision is made from PPE-owned state, so the model cannot route around it by rewording the email.
+
+=== Persist taint across requests and restarts
+
+Taint only protects the requests that follow it if the labels outlive the process.
+The default in-process memory store does not persist across processes.
+The bundled `valkey` store persists labels across processes and gateway restarts.
+
+. Add a `global.session_store` block to the policy document.
++
+[source,yaml]
+----
+global:
+  session_store:
+    kind: valkey
+    endpoint: localhost:6379
+----
+
+. Set `password` from a literal, an environment variable, or a file.
++
+`password` accepts a string, `{ env: NAME }`, or `{ file: PATH }`.
++
+File contents are trimmed to support mounted secrets, and an unset variable or unreadable file fails at load.
+
+. Validate the gateway configuration.
++
+Check: validation exits 0.
++
+[source,bash,subs="attributes+"]
+----
+podman run --rm --platform linux/amd64 \
+  -v "$PWD/praxis.yaml:/etc/praxis/praxis.yaml:ro" \
+  -v "$PWD/policy.yaml:/etc/praxis/policy.yaml:ro" \
+  ghcr.io/praxis-proxy/ai:{ai-version} \
+  --validate -c /etc/praxis/praxis.yaml
+----
+// expect: exit 0
+
+Labels are scoped per subject.
+Two callers that share a session identifier do not share taint, so a label set while acting as one subject does not leak into another subject's decisions.
+With the Valkey store, labels survive a gateway restart, so a long-running session keeps its information-flow history.
+
+[NOTE]
+====
+`global.session_store` configures session taint only.
+CIBA approvals have their own `store:` block, covered below, and do not move with this connection unless that block references it.
+====
+
+`taint` is an effect, and reading the labels is an ordinary attribute check such as `security.labels contains ...`.
+The session store is a registered capability that the runtime writes to after a tainting effect and reads from when it builds the attribute bag.
+Both operations happen inside PPE, so the untrusted model cannot forge the taint history used for write-down enforcement.
+
+== Redaction and body access
+
+Redaction removes a field from what the caller sees.
+The engine redacts or masks MCP tool arguments and results in the proxy, and `body_access: read_write` applies the changes to the forwarded messages.
+In the HR example, two employees request the same compensation record, and only the one allowed to view SSNs receives that field.
+The compensation route above keeps `ssn` for a caller with `perm.view_ssn`, because `redact(!perm.view_ssn)` applies only to a caller without it.
+
+The filter's `body_access` tier decides whether a mutation reaches the wire.
+`read_only` is the default: policy can inspect request bodies for routing and policy decisions, but mutations are discarded.
+`read_write` enables the CMF to JSON-RPC re-serialization round trip, so policy field mutators such as `redact()` and `assign()` rewrite the upstream request body and the downstream response.
+
+`read_write` also enables response-phase `tool:`, `prompt:`, and `resource:` rules, including attribute-only `post_invocation` rules.
+Under `read_only`, those rules are skipped and a warning is emitted.
+A response-only route adds no request-phase route rule, and the identity checks and `global` policy still apply.
+
+`read_write` enables `cmf.llm_output` for non-streaming inference responses.
+Policy field mutators do not rewrite inference bodies.
+
+The default `read_only` keeps responses streaming.
+`read_write` enables rewriting and response inspection within the configured buffer limit.
+For streaming inference with response rules, the filter releases chunks before the end of the stream and does not buffer the full response.
+
+[cols="1,3",options="header"]
+|===
+| Control | Required integration
+
+| MCP body rewriting and response rules
+| `body_access: read_write`; tool results support field pipelines, prompt and resource results do not.
+
+| Inference response content inspection
+| `body_access: read_write` and a non-streaming JSON response; inference bodies are not rewritten by field mutators.
+
+| Cross-call session labels
+| A configured session store; use persistent storage when labels must survive restarts.
+|===
+
+In `read_write` mode, `max_buffer_bytes` caps the request or response body size.
+A larger body receives HTTP 413.
+
+=== Turn on read-write body access
+
+A policy that depends on response redaction needs `read_write`, because `read_only` discards the mutation.
+
+. Set `body_access: read_write` on the `policy` filter entry.
++
+[source,yaml]
+----
+filter: policy
+config_path: /etc/praxis/policy.yaml
+body_access: read_write       # optional; default read_only
+----
+
+. Validate the gateway configuration, as shown under persist taint.
++
+Check: the filter entry requests read-write body access.
++
+[source,bash]
+----
+grep -q 'body_access: read_write' praxis.yaml
+----
+// expect: exit 0
+
+== Restrict where a request may run
+
+Some controls are about where an operation runs, not whether it runs.
+An EU-resident tenant's data must be inferred on EU backends, and a tenant may be limited to the cheap model tier.
+The agent asks for a class of backend such as inference, and policy shapes which concrete backends are eligible.
+That shaping is the `restrict` effect.
+
+`restrict` declares a predicate over backend attributes and narrows the set of backends the host's router may select from.
+It never picks a backend and never allows or denies the request; the router still chooses the best survivor by health and load.
+It is an accumulating effect: every `restrict` that fires only narrows the set, and multiple restrictions compose by conjunction.
+
+`restrict` is not an access-control verb.
+A question about a named backend, such as whether the caller may use model `gpt-4o`, is a `require` or `deny`.
+`restrict` only shapes a set the router chooses from.
+
+The session is marked when EU-resident data is read, and a later inference route restricts routing to EU backends when that label is present.
+Whether a tenant is EU-resident is an operator-maintained fact in the `data.*` static attributes.
+
+[source,yaml]
+----
+routes:
+  # Reading data for an EU-resident tenant marks the session.
+  - tool: fetch_customer
+    authorization:
+      post_invocation:
+        - when: "data.tenants[subject.tenant].data_region == 'eu'"
+          do:
+            - "taint(eu_resident, session)"
+
+  # Later inference is pinned to EU backends while that label is set.
+  - llm: "*"
+    authorization:
+      pre_invocation:
+        - when: "security.labels contains 'eu_resident'"
+          do:
+            - restrict:
+                allow_regions: [eu]
+                on_empty: deny        # fail closed, never leave the region
+----
+
+`data.tenants[subject.tenant].data_region` indexes the tenant-to-region map by this caller's tenant.
+When it is `eu`, the session is tainted, and the inference route then narrows the candidate set to backends whose `region` label is `eu`.
+The router load-balances across the healthy EU backends.
+
+[cols="1,1,2",options="header"]
+|===
+| Field | Backend attribute | Match
+
+| `allow_models`
+| `model` must be in the set
+| glob, such as `anthropic/claude-sonnet-*`
+
+| `deny_models`
+| `model` must not be in the set
+| glob
+
+| `allow_regions`
+| `region` must be in the set
+| equality
+
+| `allow_sites`
+| `site` must be in the set
+| equality
+
+| `max_cost_tier`
+| `cost_tier` must be at or below the tier
+| ordered tiers
+
+| `custom`
+| backend must carry every label
+| equality, like a Kubernetes `nodeSelector`
+
+| `on_empty`
+| what to do when nothing is eligible
+| `deny` (default) or `fallback`
+|===
+
+`custom` is the escape hatch for a backend attribute without a typed field.
+`custom: { gpu: h100 }` keeps only backends labelled `gpu=h100`, and an unset field places no constraint.
+
+The set-valued fields (`allow_models`, `deny_models`, `allow_regions`, and `allow_sites`) take a literal list or a `data.*` reference into the static attribute tree, resolved per request.
+That lets one rule serve every caller instead of hard-coding a block per agent or tenant.
+
+[source,yaml]
+----
+data:
+  agents:
+    support-bot:  { allowed_models: ["vllm/*"] }
+    research-bot: { allowed_models: ["anthropic/*", "vllm/*"] }
+----
+
+[source,yaml]
+----
+routes:
+  - llm: "*"
+    authorization:
+      pre_invocation:
+        - restrict:
+            allow_models: "data.agents[subject.id].allowed_models"
+----
+
+A list is a literal set and a bare scalar is a reference, so quote a reference that contains brackets.
+If the path does not resolve, such as an agent absent from the tree or a missing `subject.id`, the field resolves to the empty set, and `on_empty` decides.
+An unknown caller is never silently unconstrained.
+`max_cost_tier` and `custom` are literal-only.
+
+`restrict` has no `when:` field of its own.
+Whether it fires is handled by APL's normal effect gating, a `when:`/`do:` rule like every other effect, so the gate is evaluated now in PPE while the constraint fields are evaluated later by the router.
+
+Multiple `restrict` effects in one request fold into a single constraint: allow-sets intersect, deny-sets and `custom` grow, tier ceilings combine, and `on_empty` takes the strictest.
+The result travels on the typed `candidate_constraint` extension, the same in-process channel that delegation tokens use, not a request header.
+PPE has no backend list and no live health, so the host router evaluates the constraint against each candidate's labels at selection time.
+
+`on_empty: deny` rejects the request when a restriction prunes every candidate, which is the correct choice for data sovereignty.
+`on_empty: fallback` reverts to the unconstrained set, an explicit opt-in for prefer but do not fail.
+
+`restrict` uses the same PPE-owned state as session taint, and the decision is assembled inside PPE and handed to the router as a typed constraint.
+The untrusted model therefore cannot reword its way onto a backend that policy excluded.
+
+== Out-of-band approval
+
+Some operations should not proceed on the caller's say-so alone.
+A large payroll change wants a manager's approval, a destructive action wants the user to confirm, and a sensitive read wants a fresh second factor.
+Elicitation pauses the operation to ask a human and resumes once they respond, without blocking the request path, and it binds the decision to the actual request rather than to an LLM's paraphrase of it.
+
+Elicitation is an effect in `authorization.pre_invocation`.
+A sugar verb names an elicitation handler plugin and who to ask:
+
+[source,yaml]
+----
+plugins:
+  - name: manager-approver
+    kind: elicitation/ciba
+    hooks: [elicit]
+
+routes:
+  - tool: approve_raise
+    authorization:
+      pre_invocation:
+        - "require(authenticated)"
+        - when: "args.amount > 10000"
+          do:
+            - "require_approval(manager-approver, from: claim.manager,
+                                 channel: \"ciba\",
+                                 scope: \"args.amount <= 25000\",
+                                 purpose: \"Approve raise\")"
+----
+
+`from` is who to ask, resolved as an attribute reference against the request bag.
+xref:./policy-identity.adoc[Identity, trust boundaries, and delegation] covers the identity that `from` resolves against.
+An attribute `from` that does not resolve fails closed rather than dispatching to a bogus identity.
+`scope` is the argument binding, an APL boolean expression that the runtime checks against the live request when the response comes back.
+`purpose` is the audited, human-readable description of what is being asked.
+
+The other verbs, `confirm`, `require_step_up`, `require_attestation`, `request_info`, and `require_review`, parse to the same effect with a different kind.
+Each selects the validation contract the runtime applies to the response.
+
+=== Suspend and resume
+
+An elicitation has three short, synchronous touch points, and the hours-long human gap lives in the channel such as Keycloak CIBA, never in a blocking call.
+
+. Dispatch: on first arrival, register the intent, open the channel backchannel, and return a correlation id.
+. Check: on each agent retry, read the status (`pending`, `resolved`, or `expired`) without blocking.
+. Validate: once resolved, verify that the response is genuine, then apply the `scope`-over-arguments sufficiency check before honoring the approval.
+
+While an elicitation is pending, the phase suspends rather than denies.
+The decision stays `Allow`, a pending marker rides alongside it, and the host maps that to JSON-RPC `-32120`, which tells the caller to retry with the same id.
+The forward rule is one clause: forward only when the decision is `Allow` and nothing is pending.
+Expiry, a channel error, a genuine denial, or a failed validation all fail closed under the default `on_error: deny`.
+
+[NOTE]
+====
+A pending approval is not a denial.
+The decision remains `Allow` with a pending marker, and the caller retries with the elicitation id until the channel resolves.
+====
+
+=== The CIBA channel and its store
+
+The bundled `elicitation/ciba` plugin drives the ask through OpenID Connect CIBA (Client-Initiated Backchannel Authentication) against Keycloak or any CIBA-capable OpenID provider:
+
+[source,yaml]
+----
+plugins:
+  - name: manager-approver
+    kind: elicitation/ciba
+    hooks: [elicit]
+    config:
+      backchannel_endpoint: "https://idp.example.com/realms/corp/protocol/openid-connect/ext/ciba/auth"
+      token_endpoint:       "https://idp.example.com/realms/corp/protocol/openid-connect/token"
+      client_id: "ppe-gateway"
+      client_secret_source:
+        kind: file
+        path: /etc/ppe-secrets/client-secret
+      approver_claim: preferred_username
+      store: { kind: memory }
+----
+
+`from` becomes the CIBA `login_hint`, `purpose` seeds the `binding_message`, and `timeout` maps to `requested_expiry`.
+Dispatch returns an `auth_req_id` that doubles as the elicitation id the agent echoes on retry.
+
+Dispatch and resolution write `elicitation.*` attributes that later rules in the same phase and the audit log can read.
+
+[cols="1,2",options="header"]
+|===
+| Attribute | Meaning
+
+| `elicitation.id`
+| Correlation id the agent echoes on retry.
+
+| `elicitation.status`
+| `pending`, `resolved`, or `expired`.
+
+| `elicitation.outcome`
+| `approved` or `denied`, once resolved.
+
+| `elicitation.approver`
+| Resolved approver identity, cross-checked against `from`.
+
+| `elicitation.channel`
+| Audit label for how the human was reached, not a routing key.
+|===
+
+Two independent checks stand between an approval and the tool call.
+The channel plugin owns genuineness.
+For CIBA, it extracts the approver identity from the token the provider returns and cross-checks it against the `login_hint`.
+The plugin trusts the token because it comes straight from the provider over a client-authenticated TLS poll, and it does not independently verify the JWT signature.
+
+[CAUTION]
+====
+The CIBA plugin trusts the token the provider returns without verifying its JWT signature.
+That trust rests on the token endpoint being reached over correctly configured TLS with client authentication, so do not point a CIBA handler at a plaintext or unauthenticated endpoint outside local development.
+====
+
+The runtime owns sufficiency.
+Keycloak has no RFC 9396 rich authorization request, so the binding between what was approved and what executes lives in APL.
+The `scope:` expression is evaluated against the live request arguments at validation, and an approval fails closed when the arguments drift outside that scope.
+
+The `purpose` is recorded verbatim as the source of truth for what was approved, and it is never derived from model output.
+
+The CIBA correlation binds the id to the selected policy route, including its scope, the exact tool name, and the authenticated requester subject that opened it.
+A different route, tool, or requester cannot poll or redeem the id.
+CIBA denies dispatch, check, and validation without a non-empty route or `subject.id`.
+Provider rejection reasons report the status without reflecting the response body, which may contain client credentials.
+A successful non-peek validation consumes the id atomically, so a second application fails.
+An `X-Policy-Elicitation-Peek` request checks without consuming and can be followed by one application.
+If a later step fails after validation, the id is still spent, and correlations expire on their own.
+
+CIBA keeps pending approvals between requests in a correlation store selected by the plugin's `store:` block.
+`kind: memory` holds approvals in this process, so a restart loses them and a retry on another replica cannot find them.
+`kind: valkey` shares them across replicas and survives gateway restarts, and claiming a provider poll and redeeming are atomic, so two replicas cannot poll the same single-use id concurrently or both apply one approval.
+
+`store:` is required.
+An omitted selection fails configuration loading.
+`global.session_store` configures session taint only and does not move CIBA approvals unless a `store:` block references it.
+
+The store holds the expected and actual approver, never a token.
+A user with write access to CIBA keys can mark an approval as given.
+Keys use `<key_prefix>:<plugin name>:<digest>`, so replicas of the same plugin share approvals and different plugins use different keys.
+Separate Valkey ACL users restrict access to each store's keys.
+
+For a shared Valkey server, reference the session store's endpoint and TLS with `connection: session_store`, then set separate CIBA credentials and a key prefix:
+
+[source,yaml]
+----
+global:
+  session_store:
+    kind: valkey
+    endpoint: valkey.internal:6380
+    tls: true
+    username: ppe-taint
+    password: { env: PPE_TAINT_VALKEY_PASSWORD }
+
+plugins:
+  - name: manager-approver
+    kind: elicitation/ciba
+    hooks: [elicit]
+    capabilities: [perform_http]
+    config:
+      backchannel_endpoint: https://kc/realms/corp/protocol/openid-connect/ext/ciba/auth
+      token_endpoint: https://kc/realms/corp/protocol/openid-connect/token
+      client_id: praxis-policy-gateway
+      client_secret_source: { kind: env_var, name: CIBA_CLIENT_SECRET }
+      store:
+        kind: valkey
+        connection: session_store
+        username: ppe-ciba
+        password: { file: /run/secrets/ciba-valkey-password }
+        key_prefix: ciba:v1
+----
+
+A reference requires its own `password`, and `username` is optional for a Valkey default user.
+A password alone does not separate CIBA from session taint: when neither block sets a `username`, both authenticate as the default user and share its ACL, so CIBA can read and delete taint keys.
+Isolation needs a `username` that differs from the session store's.
+A reference may also set `key_prefix`, `connect_timeout_ms`, and `command_timeout_ms`.
+The global endpoint must be a bare `host:port` with separate credentials, because a full URL endpoint cannot be referenced.
+A reference fails to load when `global.session_store` is absent or is not `kind: valkey`, and hosts must load the document with `load_config_yaml`, the loader that reads `global.session_store`.
+
+A missing data command fails closed: the session store errors and CIBA denies with `elicitation.store_unavailable`.
+With separate users, stolen taint credentials cannot forge an approver, and stolen CIBA credentials cannot clear session taint labels.
+Neither user can read the other's keys.
+
+If Valkey is unreachable, times out, or returns undecodable data, the step denies with `elicitation.store_unavailable` and JSON-RPC `-32122`, even with `on_error: continue`.
+The caller sees a generic reason, and the backend error is logged with `alarm = "ciba_store_unavailable"`, the plugin, and the operation.
+If a dispatch reached the provider before a store failure, the log also includes the `auth_req_id` because the approver has already been prompted.
+
+The `-32122` details echo `elicitation_id` when dispatch produced one or the request supplied one, but they do not guarantee that a same-id retry succeeds.
+A failed read before polling the provider can be retried after the store recovers.
+If the provider approved a poll but the write of the resolved approver failed, the write may or may not have persisted; when it did not, the provider has spent the `auth_req_id`, the approval is lost, and a new elicitation is required.
+A failed redemption during validation may also have consumed the approval, and a dispatch has no id yet, so retrying it may prompt the approver again.
+
+An agent that receives `-32122` repeatedly for the same id should stop retrying it and start a new elicitation.
+
+Single use holds only while Valkey keeps acknowledged writes.
+A redeemed approval comes back if the server restarts from an older snapshot or fails over to a replica that had not received the delete.
+For approvals that must not be replayed, run the CIBA store with `appendonly yes` and `appendfsync always`, and do not fail over to an asynchronous replica.
+Use `noeviction` so memory pressure drops new writes instead of pending approvals.
+A restart that loses data fails closed, and pending approvals read as an unknown id.
+
+=== Check the CIBA store before traffic
+
+The pool connects on first use, so an unreachable server, wrong credentials, or a missing ACL grant may first appear as `-32122` on an approval.
+Check connectivity and credentials from the gateway host with the endpoint, TLS setting, user, and password source configured for CIBA.
+
+Check: the CIBA store answers with PONG.
+
+[source,console]
+----
+REDISCLI_AUTH="$(cat /run/secrets/ciba-valkey-password)" \
+  valkey-cli -h valkey.internal -p 6380 --tls --user ppe-ciba -e PING
+----
+// expect: contains "PONG"
+
+`require_approval(...)` and its sibling verbs dispatch to a plugin that implements the `elicit` hook, resolved by name from the route's dispatch plan the same way as `delegate(...)`.
+Because an elicitation is an explicit, sequenced effect, gated behind authentication, checked on every retry, and validated before the forward, a pending or unapproved operation never reaches the tool.
+
+== Audit events for every decision
+
+Auditing is the record of the decisions the engine reaches and of the irreversible acts its plugins perform to carry them out.
+The engine keeps two records.
+A decision record says how the pipeline ruled on one request: which plugins ran, what each did, and whether the request was allowed or blocked.
+An effect record says what a plugin did to the outside world, such as minting a token at an identity provider.
+Effects outlive the request and cannot be undone, so they are recorded separately and before the fact rather than after it.
+Both records are off until configured.
+
+What consumes the records is a sink: a plugin the engine hands each record to, which decides what the record looks like and where it goes.
+The engine builds the records and owns when they are emitted, and a sink only serializes.
+PPE ships `audit-logger`, and a deployment that needs a different format or destination writes its own sink.
+
+=== What the engine records
+
+Emission happens once per invocation, at the engine's return points rather than in a pipeline phase, so allow, deny, and modify each produce one record.
+
+The engine's return points are the authority, not the executor's.
+The `assertions:` contract runs after the pipeline and can refuse a request the pipeline allowed, so a record emitted before that point would report a forwarded request that the caller was refused.
+The same holds at the other end: a request denied before the pipeline starts, because no route resolved for it, still produces a record.
+
+A decision record carries the verdict, the ordered decision steps, the trace context, and the taint diff:
+
+[source,json]
+----
+{
+  "ts": "2026-09-06T10:15:00.123Z",
+  "plugin": "audit",
+  "verdict": { "deny": {
+    "code": "not_permitted",
+    "reason": "no grant covers this tool",
+    "plugin": "cedar-pdp"
+  }},
+  "decision_steps": [
+    { "plugin": "identity-jwt", "phase": "Sequential", "action": "allowed" },
+    { "plugin": "cedar-pdp", "phase": "Sequential", "action": "denied",
+      "detail": { "code": "not_permitted", "reason": "no grant covers this tool" } }
+  ],
+  "span": {
+    "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736",
+    "span_id": "3c9f7d21e4075c68",
+    "parent_span_id": "71e5093fd0c41822"
+  },
+  "taint": { "input": ["PII"], "final": ["CONFIDENTIAL", "PII"] }
+}
+----
+
+`decision_steps` is in execution order.
+`action` is one of `allowed`, `denied`, `deny_ignored`, `modified_payload`, `modified_extensions`, `aborted`, or `error`, and the actions with something to say also carry `detail`.
+
+`deny_ignored` means a plugin in a phase that cannot block asked to stop and was overruled.
+It is not an allow, and a consumer that maps actions onto a disposition and reads it as one reports the opposite of what the plugin asked for.
+The verdict names nothing in that case, so the step is the only place the objection survives.
+
+`span` is W3C trace context: `trace_id` is shared by everything belonging to the request, `span_id` names this interception, and `parent_span_id` names the call that caused it.
+PPE stamps these values but does not propagate trace context downstream, so chaining across hops needs the host to carry it.
+
+`taint` tracks the security labels plugins attach to a request.
+Labels only accumulate, so the difference between the labels at entry and at the end is exactly what this node added.
+
+`content` appears only with provenance enabled, holding `input_hash` and `output_hash` read from the decision log.
+
+`epoch`, `stream_id`, `stream_seq`, and `emission_seq` place the record in the audit stream.
+`stream_seq` counts records within one stream and never skips, so a reader who sees 4 then 6 knows that record 5 was lost rather than never written.
+That claim holds only within one `epoch`, because the counters restart with each executor and `epoch` is the process generation.
+`emission_seq` is shared between decisions and effects and says only what order things happened in, so use `stream_seq` to check for loss and `emission_seq` to order.
+
+An effect record is its own event:
+
+[source,json]
+----
+{
+  "event": "effect",
+  "effect_kind": "token_mint",
+  "effect_state": "confirmed",
+  "effect_key": "9f1c...",
+  "effect_plugin": "oauth-delegator",
+  "effect_details": { "audience": "https://hr.example.com", "scope": "read:compensation" }
+}
+----
+
+`effect_plugin` is stamped from the plugin the executor was running, not from anything the plugin supplied, so a record cannot claim to come from somewhere it did not.
+
+An effect moves through four states.
+
+[cols="1,3",options="header"]
+|===
+| State | Meaning
+
+| `prepared`
+| Intent recorded. Nothing external has happened yet.
+
+| `confirmed`
+| The act completed.
+
+| `rejected`
+| The act provably did not happen.
+
+| `unknown`
+| Nobody can say. Reconcile it.
+|===
+
+`unknown` is the state that matters.
+A call that timed out may still have landed at the participant with the answer lost coming back, so recording it as `rejected` asserts that no token was minted when nothing checked.
+The OAuth delegator records every failed mint as `unknown`, including a 4xx with an OAuth error body, and a 2xx whose body is not a token response is uncertain too.
+A reconciler can record `rejected` only after checking the effect key against an authoritative participant.
+
+Only the `sequential` and `transform` phases may perform an effect.
+A plugin in any other mode is refused, with a violation naming the plugin, the mode, and the key to change.
+
+At startup, `PolicyEngine::initialize` sweeps the effect log once, before traffic.
+Completed effects are compacted away and the rest are reconciled with an external service that can answer for the participant, if one is configured.
+The reconciler that PPE ships by default connects to nothing: it records that the effect is unresolved and leaves it `unknown` for an operator to chase.
+
+=== Turn on decision auditing
+
+The reference `audit-logger` runs as a sink when it lists no hooks:
+
+[source,yaml]
+----
+plugins:
+  - name: audit
+    kind: audit/logger
+    mode: audit
+    capabilities:
+      - read_subject           # sub / roles / teams
+      - read_client            # client_id / client_name
+      - read_labels            # the taint diff
+      - read_delegated_tokens  # which audience got which scopes
+    config:
+      destination: stderr      # required: `stderr` or `tracing`
+      source: gateway-eu-1     # optional, stamped on every record
+----
+
+`destination` is required and accepts `stderr` or `tracing`.
+`source` is optional and is stamped on every record.
+
+A sink declares what it reads, like any other plugin.
+The extensions it is handed are filtered against its own `capabilities:`, so a sink that declares nothing still runs, still emits a record per invocation, and still chains and signs, with the gated fields absent.
+That is the problem: a reader of the resulting record cannot tell "no delegation happened" from "the sink was not permitted to see the delegation."
+Absence of evidence and evidence of absence are the same bytes.
+
+Work out which slots a sink reads and grant exactly those.
+`agent`, `delegation`, `http`, `raw_credentials`, and the `security` sub-fields (subject, client, workload, labels) each need their grant.
+A verdict, the ordered plugin actions, the entity called, and the stream position need none, so a sink that records only those is complete with no capabilities at all.
+
+. Add an `audit-logger` plugin entry with `mode: audit` and no `hooks:`.
+
+. Grant one capability for each slot the sink reads.
+
+. Set `destination` to `stderr` or `tracing`.
+
+. Validate the gateway configuration.
++
+Check: the policy document declares the audit logger in sink mode.
++
+[source,bash]
+----
+grep -q 'kind: audit/logger' policy.yaml && grep -q 'mode: audit' policy.yaml
+----
+// expect: exit 0
+
+The reference `ocsf-audit` sink is wired the same way and emits each decision as an OCSF API Activity event.
+The verdict becomes `security_control`, the steps, span, taint, content digests, and stream stamps go under `unmapped`, and with `chain: true` an attestation whose fingerprint binds the record to its predecessor.
+A signing key adds a DSSE signature over the same bytes, which a verifier checks offline with the public key.
+It renders decisions only, and effects do not become OCSF events.
+Its `exporters:` list accepts any of `stderr`, `stdout`, an append-only `file`, and `tracing`, and every record goes to each one byte for byte.
+Either `exporters:` or a single `destination:` is required, and neither plugin falls back to stderr.
+
+A sink receives effects through `on_effect`, but only an effect log makes them durable.
+Set `effect_log_path` to record intent before a plugin acts:
+
+[source,yaml]
+----
+engine_settings:
+  effect_log_path: /var/lib/praxis/effects.ndjson
+  effect_log_compaction_threshold: 1024   # optional; 0 disables auto-compaction
+----
+
+With a path set, intent is durably recorded before a plugin acts.
+Without one, effects still reach a sink's `on_effect`, but nothing survives a restart, so an act interrupted by a crash leaves nothing behind to follow up.
+
+A record says which plugins ran and how the pipeline ruled, but it does not say whether any of them changed the request on the way through.
+A content hash answers that: the engine takes a digest of the payload at entry and again at the end.
+Equal digests mean nothing altered the content, different ones mean something did, and a reader learns which without the audit trail holding either version.
+Withholding the content is the point: a redaction plugin exists to take content out of a request, and writing that content into an audit record puts it straight back.
+
+The digest is an HMAC-SHA256 under an operator secret named from the `secrets:` block.
+The key has to be at least 32 bytes.
+The engine takes both digests, at entry and at emission, and puts them on the decision log, so a sink reads them and never holds the key.
+
+[source,yaml]
+----
+engine_settings:
+  capture_content_provenance: true
+  content_provenance_key: provenance_key
+secrets:
+  providers:
+    local: { kind: file, base_dir: /etc/ppe }
+  values:
+    provenance_key: { provider: local, ref: provenance.key }
+----
+
+Every digest names its scheme and key as `hmac-sha256:<key_id>:<hex>`.
+The key id is a fingerprint of the key, stable across restarts and different after a rotation, so two digests are comparable only when their key ids match.
+
+Keyed content provenance uses HMAC and is unavailable with the `fips` feature, and a FIPS build rejects a configuration that enables it.
+Plain SHA-256 provenance can be selected with `content_provenance_key: unkeyed` when that exposure is acceptable.
+
+For development, `content_provenance_key: unkeyed` records `sha256:<hex>` and logs a warning at every load.
+Provenance switched on with no key is a load error, so nobody ends up with guessable digests by leaving a line out.
+
+Only payloads that opt in are digested, which today means the CMF `MessagePayload`.
+Anything else records no digest rather than a misleading one.
+It is off by default because hashing sits on the request path.
+
+Every engine that writes into one audit stream should share a key.
+Otherwise the same content digests differently on each engine, and the replay signal is lost across them.
+
+One collector may gather records from several processes, and naming the stream keeps them countable apart:
+
+[source,yaml]
+----
+engine_settings:
+  audit_stream_namespace: gw-1
+----
+
+Stream ids become `gw-1:decision` and `gw-1:effect`.
+An empty or whitespace value is refused at load.
+
+=== What an audit trail can prove
+
+The engine promises that a verdict that was reached is emitted, and that the record says what the caller was told.
+It does not promise that a record reached storage before the response left.
+Sinks are awaited, but a sink that buffers internally before writing to a network destination is past the point the engine can see.
+
+Only the effect log carries a durability claim.
+With `effect_log_path` set, a completed act has a durable record of its intent, the record is `fsync`ed before the act happens, and if it cannot be written the act does not happen.
+Durable here means the record was written to the local filesystem and `fsync`ed before the logging append returns, so it survives the process dying and the machine losing power.
+It does not mean the record is replicated, and it is only as good as the storage underneath.
+
+A sink failure does not fail the request.
+Every sink is awaited before the pipeline result returns, so sink latency is request latency.
+Each call is bounded by the audit timeout, 100 ms by default, set with `engine_settings.audit_timeout_milliseconds`.
+A sink that fails is logged and skipped, because the verdict is already decided and a lost record does not justify failing the request.
+
+Turning auditing off costs the record, not the behavior: a plugin behaves the same whether or not auditing is on.
+
+A denied request that produces no record points at the logger mode.
+Check that the logger is in sink mode with no `hooks:` listed.
+With hooks listed it is a post-hook observer and never runs on the deny path.
+
+When a decision, an approval, or a stored record does not match what the policy predicts, xref:../admin/diagnose.adoc[Diagnose a failing gateway] covers the gateway-side diagnosis.
+
+== Test the policy before rollout
+
+Test APL by loading a policy, driving operations through the runtime, and asserting each outcome.
+Most route tests need no live backend.
+xref:./policy-authorization.adoc[Authorize models, tools, and resources] covers the rule forms that these tests exercise.
+
+For each route, cover the outcomes its policy produces: allow, deny with the expected reason code, redaction for an entitled and an unentitled caller, information flow across calls, and delegation when the granted scope is short.
+
+=== Test the policy alone
+
+To assert what a policy block compiles to without an engine, use the `test-util` feature of `praxis-policy-apl-core`:
+
+[source,toml,subs="attributes+"]
+----
+[dev-dependencies]
+praxis-policy-apl-core = { version = "{policy-version}", features = ["test-util"] }
+----
+
+`compile_test_policy(source, yaml)` compiles a document with a `route:` block and any `plugins:` declarations.
+`compile_test_route` returns just the compiled route.
+A block that declares no APL term compiles to an empty route rather than vanishing, so a test that a section carries no policy asserts `route.declared_phases().is_empty()` rather than an absence.
+
+To test behavior rather than compilation, load the policy into an engine and drive operations through it:
+
+[source,rust]
+----
+async fn engine_with(policy: &str) -> Arc<PolicyEngine> {
+    let engine = Arc::new(PolicyEngine::default());
+    praxis_policy::install_builtins(&engine);
+    engine.load_config_yaml(policy).expect("policy should load");
+    engine.initialize().await.expect("initialize");
+    engine
+}
+----
+
+A table keeps the allow and deny matrix readable, one row per case.
+Anonymous callers are enough to exercise structural rules such as authentication gates, argument guards, and `result` pipelines with no identity provider.
+Identity-dependent rules need a token, which means either a real identity provider or a scripted transport.
+
+Plugins that fetch JWKS, exchange tokens, or dispatch approvals go through the host's `HttpTransport`, which makes their failure paths testable without a server.
+`praxis_policy_core::http_testing` provides `FakeTransport`, a scripted transport that makes a timeout, a connect failure, and a key rotation between two fetches assertable without sleeping.
+
+A unit evaluation of a route proves the policy logic, not that the plugins it dispatches behave correctly end to end.
+For effects that call out, add an integration test that exercises the real plugin through the engine.
+
+=== Cover the cases that matter
+
+The branches worth covering are the ones policy exists to handle: a token exchange that returns a short scope, a decision point that denies, and an identity provider that is unreachable.
+A test that only covers the happy path proves the least interesting half.
+
+Redaction paths match object keys without case sensitivity.
+`ssn` covers a top-level `SSN`, `employee.ssn` covers that nested field, and `**.ssn` covers the name at any depth.
+A JSON record carried as a string in the host's joined `text` field is not parsed by the policy engine, so redact `text` as a whole or use a PII scanner for that shape.
+
+Numeric approval gates still need type and presence checks for missing amounts, and present objects and nulls fail numeric comparisons closed.
+
+=== Run the suites
+
+The integration suites drive the full engine, every builtin, and the reference plugins the way a host does.
+
+[cols="1,1,2",options="header"]
+|===
+| Crate | Path | Covers
+
+| `praxis-policy-tests-integration`
+| `tests/integration`
+| Demo scenarios 01 to 12 per PDP, the host contract, and live mode
+
+| `praxis-policy-tests-resilience`
+| `tests/resilience`
+| Dependency failures, timeouts, and concurrency isolation
+
+| `praxis-policy-tests-security`
+| `tests/security`
+| Adversarial tokens, headers, and arguments
+
+| `praxis-policy-test-utils`
+| `tests/utils`
+| The reference host, scripted identity provider, upstream stand-in, fixtures, and leak checks
+|===
+
+Check: the integration and security suites pass.
+
+[source,console]
+----
+make test-integration
+make test-security
+----
+// expect: exit 0
+
+The whole workspace runs with `cargo nextest run --workspace`, and `make test` runs both feature passes as CI runs them.
+Tests run twice, once with Cargo defaults and once with the expanded `WORKSPACE_TEST_FEATURES` set, because the facade has no builtin enabled by default.
+
+== Pre-rollout test plan
+
+Run this plan on a candidate policy before the gateway takes traffic.
+Each step tests a control that this page configures.
+
+. Validate the gateway configuration.
+`--validate` runs the startup parsing and validation path, including filter pipeline construction and ordering checks, compiles built-in policies, and validates access-log sink configuration.
+It binds no listener ports and starts no policy plugins or log writers, and it exits 0 on success or non-zero with the error on stderr.
+
+. Compile every policy block you changed with `compile_test_policy`, and assert that the phases you expect are declared.
+A block with no APL term compiles to an empty route, so assert `route.declared_phases().is_empty()` for a section that should carry no policy.
+
+. Load the document into the test engine and drive one allow and one deny per route.
+Use anonymous callers for structural rules, and a token or `FakeTransport` for identity-dependent rules.
+
+. Test the information-flow sequence.
+Read compensation in a session, then call `send_email` with a clean body, and assert the `session_tainted` denial.
+A session that never read compensation does not acquire the label, so the same call does not produce that denial.
+
+. Test redaction for both callers.
+The entitled caller receives the field and the unentitled caller receives it redacted.
+Cover nested key paths, and remember that a JSON record carried in the joined `text` field is not parsed.
+
+. Test the residency restriction.
+Taint an EU-resident session, drive an inference request, and assert that only EU backends are eligible.
+With no EU backend reachable, assert that the request fails closed under `on_empty: deny`.
+Use `fallback` only where the policy explicitly opts into prefer but do not fail.
+
+. Test the approval lifecycle.
+Assert that a pending approval returns `-32120`, that an approval whose live arguments remain inside `scope` forwards, and that arguments outside `scope` fail closed.
+Assert that expiry, a channel error, a genuine denial, and a failed validation fail closed.
+Treat repeated `-32122` for the same id as an ended flow and start a new elicitation.
+
+. Test the outbound failure branches with `FakeTransport`: a timeout, a connect failure, and a key rotation between two fetches.
+
+. Confirm that auditing is in sink mode.
+The logger lists no `hooks:`, one allow and one deny each produce a decision record, and the deny record carries the reason and code the caller received.
+A missing record on a denial means the logger is a post-hook observer.
+
+. Confirm the effect log and the CIBA store.
+`effect_log_path` points at a writable path, so a record that cannot be written denies the act instead of minting a credential nothing accounts for.
+The CIBA store answers `PING` from the gateway host with the configured endpoint, TLS setting, user, and password source.
+
+. Run the integration and security suites, then the workspace test pass.
