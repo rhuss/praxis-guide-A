@@ -38,6 +38,9 @@
 // ai:docs/getting-started/quickstart.md:59-64
 // ai:docs/getting-started/quickstart.md:69-78
 // ai:docs/getting-started/quickstart.md:78-89
+// ai:docs/getting-started/quickstart.md:124-127
+// ai:docs/operations/store/schema-migration.md:3-5
+// ai:docs/architecture/response-store.md:299-303
 // ai:docs/operations/fips.md:3-11
 // ai:docs/operations/fips.md:16-43
 // ai:docs/operations/fips.md:73-77
@@ -193,9 +196,10 @@ podman exec praxis-ai wget -qO- http://127.0.0.1:9901/healthy
 ----
 // expect: contains '"status":"ok"'
 +
+If the first check fails on a cold start, wait a few seconds and run it again.
 The image exposes the proxy on 8080 and the admin listener on 9901, and its built-in health check probes `http://127.0.0.1:9901/healthy` (ai:docs/developing/release.md:235-254).
 The configuration controls the listener addresses, so use the `admin.metrics_address` your configuration sets (praxis-ai-core:docs/operating/configuration.md:133-146).
-This sequence assumes the deployment from xref:./deploy-gateway.adoc, whose container runs with `--rm`, so `podman stop` removes it and releases the name (ai:docs/getting-started/quickstart.md:78-89).
+This sequence assumes the deployment from xref:./deploy-gateway.adoc, whose container runs with `--rm`, so `podman stop` removes it and releases the name (`ai:docs/getting-started/quickstart.md:78-89`, `ai:docs/getting-started/quickstart.md:124-127`).
 
 . Check readiness.
 +
@@ -216,7 +220,8 @@ A passing health check does not prove the upgrade serves requests.
 Validate the configuration and then send the request path your deployment serves.
 ====
 
-If the deployment uses the response store or another stateful filter, check its reload and restart rules before the upgrade; xref:./persistence.adoc[Persistence, retention, and recovery] covers the store and xref:./config-lifecycle.adoc[Configuration lifecycle] covers reload and restart behavior.
+If the deployment uses the response store or another stateful filter, check its upgrade rules before the upgrade; the store's schema upgrade is recreate-only (`ai:docs/operations/store/schema-migration.md:3-5`) and a mixed-version rolling upgrade is unsupported (`ai:docs/architecture/response-store.md:299-303`).
+xref:./persistence.adoc[Persistence, retention, and recovery] covers the store and xref:./config-lifecycle.adoc[Configuration lifecycle] covers reload and restart behavior.
 
 == Roll back the gateway
 
@@ -225,10 +230,14 @@ A rollback starts that tag with the configuration it ran with; the release docum
 
 . Stop the new container.
 +
+Check: the container is gone, so its name is free.
++
 [source,bash]
 ----
 podman stop praxis-ai
+podman ps -a --filter name=praxis-ai --format '{{.Names}}'
 ----
+// expect: not-contains "praxis-ai"
 
 . If you changed the configuration for the new release, restore the previous configuration file and validate it with the previous image.
 +
@@ -258,7 +267,7 @@ podman run -d --rm --name praxis-ai --platform linux/amd64 \
   -c /etc/praxis/praxis-ai.yaml
 podman exec praxis-ai wget -qO- http://127.0.0.1:9901/healthy
 ----
-// expect: contains '"status":"ok"' 
+// expect: contains '"status":"ok"'
 
 == The standalone proxy
 
@@ -274,7 +283,7 @@ The standalone Praxis {praxis-version} image embeds the policy engine at {praxis
 Do not assume that a policy document which loads on one image loads on the other; validate it with the image you deploy.
 
 The policy engine loader no longer drops unknown keys, and a removed key fails the load and names its replacement (policy:docs/content/upgrade-apl.md:1-13).
-The changelog introduces the APL migration guide as the rewrite list for a configuration that predates a document-format break (policy:CHANGELOG.md:849-854).
+The changelog introduces the APL (the policy language) migration guide as the rewrite list for a configuration written before 0.2.0, when the document format broke (policy:CHANGELOG.md:849-854).
 Apply the guide's sections in order; the first two change the document shape and the remaining sections are local rewrites (policy:docs/content/upgrade-apl.md:1-13).
 
 The widest break replaces `plugin_settings:` with `engine_settings:` and the boolean `routing_enabled` with a named dispatch mode, whose default is now `policy` (policy:docs/content/upgrade-apl.md:17-57).
@@ -329,7 +338,7 @@ Only the FIPS build can honor the variable; the Praxis AI documentation says the
 
 The FIPS claim has a module-build caveat that belongs in an upgrade decision.
 The CMVP certificate names one exact module build, and the currently pinned UBI 9 images carry a rebuilt module that NIST lists as in validation, not the certified build (praxis:docs/operating/fips.md:224-234, ai:docs/operations/fips.md:234-240).
-`fips-host-check` reports that state on every run, and `--require-certified` turns it into a failure (praxis:docs/operating/fips.md:172-180, ai:docs/operations/fips.md:192-201).
+`fips-host-check` reports that state on every run, and `--require-certified` turns it into a failure (praxis:docs/operating/fips.md:172-180, ai:docs/operations/fips.md:234-240).
 The Praxis AI release workflow requires a recorded green `fips-host` run for the release commit (ai:docs/operations/fips.md:279-285, ai:docs/developing/release.md:47-55).
 Praxis publishes the FIPS image after `make fips-verify-image` confirms that Red Hat signed the pinned base images (praxis:docs/release.md:124-166).
 
