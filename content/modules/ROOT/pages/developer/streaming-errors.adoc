@@ -5,6 +5,7 @@
 // ai:docs/filters/apis/openai_stream_events.md:6,10,20-23
 // ai:docs/conformance/specs/openai-openapi.yaml:2560-2593
 // ai:docs/conformance/specs/openai-openapi.yaml:3012-3020
+// ai:docs/conformance/specs/openai-openapi.yaml:63603-63619
 // ai:docs/conformance/specs/openai-openapi.yaml:22578-22604
 // ai:docs/getting-started/build-from-source.md:170-173
 // ai:docs/guides/anthropic.md:63-65
@@ -13,31 +14,36 @@
 // ai:docs/anthropic-messages.md:587-594
 // ai:docs/guides/managed-responses.md:145-149
 // ai:docs/operations/README.md:57-60
-// ai:docs/conformance/translation-matrix.md:62-63
+// ai:docs/conformance/translation-matrix.md:61-63
 // ai:docs/conformance/translation-matrix.md:101-102
 // ai:docs/conformance/translation-matrix.md:139-140
 // ai:docs/conformance/translation-matrix.md:174-175
 // ai:docs/conformance/translation-matrix.yaml:116-120
 // ai:docs/conformance/translation-matrix.yaml:300-314
 // ai:docs/conformance/openresponses-translation.md:6-21
+// ai:docs/conformance/README.md:120-122
 // ai:docs/conformance/README.md:128-140
 // ai:docs/filters/control/external_metering.md:18-20
 // ai:docs/architecture/response-store.md:167-190
 // ai:docs/filters/agents/openai_conversations.md:14
 // ai:docs/features.md:80-83
-// praxis:docs/filters/http/observability/request_id.md:6-12
-// praxis:docs/features.md:175-176
-// praxis:docs/architecture/hyper-backend.md:136-145
-// praxis:docs/architecture/http-correctness.md:70-75
-// praxis:docs/filters/http/traffic_management/load_balancer.md:61,64,69-72,74,79
-// praxis:docs/operating/observability.md:212-214
-// praxis:docs/operating/capacity-planning.md:38-41
-// praxis:docs/operating/security-hardening.md:190-193
+// praxis-ai-core:docs/filters/http/observability/request_id.md:6-12
+// praxis-ai-core:docs/features.md:124-125
+// praxis-ai-core:docs/architecture/hyper-backend.md:136-142
+// praxis-ai-core:docs/architecture/pingora-handler-lifecycle.md:400-414
+// praxis-ai-core:docs/architecture/http-correctness.md:63-70
+// praxis-ai-core:docs/filters/http/traffic_management/load_balancer.md:62-76
+// praxis-ai-core:docs/filters/http/traffic_management/router.md:34-41
+// praxis-ai-core:docs/operating/observability.md:96-103
+// praxis-ai-core:docs/operating/capacity-planning.md:34-40
+// praxis-ai-core:docs/operating/security-hardening.md:155-157
+// ai:docs/operations/capacity-planning.md:3-6
 
 A streamed request raises three questions that a finite request does not: what the client receives as it arrives, how the stream ends, and what a failure leaves behind.
 This page answers them for OpenAI Responses, OpenAI Chat Completions, and Anthropic Messages, from the client's side of the gateway.
 xref:./choose-api-path.adoc[Choose your API path] decides whether a client reaches a native backend or a translated one.
 xref:./first-request.adoc[Send your first AI request] gets a finite request through before you add streaming.
+The page assumes a running gateway with a route your client can reach.
 
 == Turn streaming on
 
@@ -105,7 +111,7 @@ A client that relies on `ping` to detect a live stream sees nothing on that tran
 On a native route the backend's terminal event is the client's terminal event: `[DONE]` for Chat Completions, `response.completed` for Responses, and `message_stop` for Messages.
 
 A translated route does not promise the same shape or the same terminal event.
-The conformance matrix grades finite responses and stream termination as separate rows, and it records a gap where a translation does not preserve the terminal event.
+The conformance matrix grades streaming behavior and stream termination as separate rows, and it records a gap where a translation does not preserve the terminal event.
 The Anthropic Messages to Chat Completions translation emits terminal events only from the `[DONE]` branch.
 When the upstream stream ends without the sentinel, the translation sends no `message_delta` and no `message_stop`, and it reports a truncated response as success.
 That row is a `gap`, not a support level.
@@ -161,6 +167,7 @@ The gateway does not write some state.
 A managed Conversation does not append a turn for an incomplete or failed stream.
 A stored response with no terminal event never appears as complete, and `GET /v1/responses/<id>?stream=true` for it returns a `400 invalid_request_error` instead of a partial or fabricated stream.
 Conversations, response stores, and Responses are experimental and off by default, so these consequences apply only where those features are built and configured.
+Managed state needs the {ai-experimental-image} image or a source build with `openai-all` and a store backend such as `store-sqlite` or `store-postgres`.
 
 == Safe retries
 
