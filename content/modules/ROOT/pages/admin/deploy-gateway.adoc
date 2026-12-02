@@ -1,4 +1,249 @@
 = Deploy the AI gateway
-:guide-no-sources:
 
-// STUB
+// Sources:
+// ai:docs/getting-started/quickstart.md:3-6
+// ai:docs/getting-started/quickstart.md:8-22
+// ai:docs/getting-started/quickstart.md:24-57
+// ai:docs/getting-started/quickstart.md:59-89
+// ai:docs/getting-started/quickstart.md:91-122
+// ai:docs/getting-started/quickstart.md:124-132
+// ai:docs/developing/release.md:16-19
+// ai:docs/developing/release.md:103-118
+// ai:docs/developing/release.md:120-146
+// ai:docs/developing/release.md:235-252
+// ai:docs/features.md:78-83
+// ai:docs/features.md:115-118
+// ai:docs/architecture/ai-inference.md:32-43
+// ai:Cargo.lock:4035-4037
+// ai:Cargo.toml:132
+// ai:server/src/default.yaml:1-14
+// ai:Containerfile:150-159
+// praxis-ai-core:docs/operating/configuration.md:133-153
+// praxis-ai-core:docs/operating/health-checking.md:240-290
+
+Praxis AI is alpha software (`ai:docs/getting-started/quickstart.md:3-6`).
+This page deploys a Praxis AI release on a container host.
+You choose the standard or experimental artifact, mount a configuration, validate it, start the gateway, check its health, and send a first request.
+Praxis AI {ai-version} pins the Praxis snapshot `{praxis-ai-core-commit-short}` and the Praxis Policy Engine {ai-ppe-version} (`ai:Cargo.lock:4035-4037`, `ai:Cargo.toml:132`).
+xref:./upgrades.adoc[Upgrades and version compatibility] covers the version skew between this snapshot and the standalone proxy.
+
+== Choose the artifact and tag
+
+The supported release artifact is the Praxis AI container image on GitHub Container Registry (`ai:docs/developing/release.md:16-19`).
+Pushing a release tag builds the multi-stage Alpine image and pushes it to `ghcr.io/praxis-proxy/ai` (`ai:docs/developing/release.md:103-110`).
+The release produces a `<version>` tag, a `<major>.<minor>` tag, and a `latest` tag (`ai:docs/developing/release.md:120-133`).
+Use the version tag `{ai-version}` so the deployment names one release.
+
+Every standard publish also pushes an `-experimental` and a `-fips` variant under the same tag (`ai:docs/developing/release.md:135-146`).
+The standard image is built with `full`, which currently contains `standard`; Responses, Conversations, their stores, and the agentic loop are experimental and off by default (`ai:docs/features.md:78-83`).
+The `{ai-experimental-image}` image is built with `full,openai-all,store-all`, which adds the experimental OpenAI groups and the SQLite and PostgreSQL store backends, but no other experimental filters (`ai:docs/developing/release.md:135-142`).
+The store-backed groups need a store backend at runtime (`ai:docs/features.md:115-118`), which xref:./persistence.adoc[Persistence, retention, and recovery] covers.
+
+The image is built for `linux/amd64` (`ai:docs/getting-started/quickstart.md:13-15`).
+On another host architecture, configure AMD64 emulation in the container runtime and keep `--platform linux/amd64` (`ai:docs/getting-started/quickstart.md:13-15`).
+
+. Pull the pinned image and confirm its platform.
++
+Check: the image is present for `linux/amd64`.
++
+[source,bash,subs="attributes+"]
+----
+podman pull --platform linux/amd64 ghcr.io/praxis-proxy/ai:{ai-version}
+podman image inspect --format '{{.Os}}/{{.Architecture}}' ghcr.io/praxis-proxy/ai:{ai-version}
+----
+// expect: contains "linux/amd64"
+
+== Mount a configuration
+
+The image entrypoint is `praxis-ai` and its working directory is `/etc/praxis` (`ai:docs/getting-started/quickstart.md:61-64`).
+Mount the configuration read-only and pass its path with `-c` (`ai:docs/getting-started/quickstart.md:62-64`).
+The configuration directory is root-owned, so the container reads the file but does not write it (`ai:docs/developing/release.md:246-247`).
+
+The configuration below routes `/v1` to `api.openai.com` and sets the upstream `Host` header and TLS SNI (`ai:docs/getting-started/quickstart.md:24-57`).
+The `ai_operation` filter identifies the operation from the HTTP method, normalized path, and protocol headers, and it never reads the body (`ai:docs/architecture/ai-inference.md:32-43`).
+The listener binds `0.0.0.0:8080` so the published container port can reach it, and the host side stays on loopback (`ai:docs/getting-started/quickstart.md:55-57`).
+
+The health and metrics endpoints are served on `admin.metrics_address` (`praxis-ai-core:docs/operating/configuration.md:133-146`).
+The image's built-in default configuration binds that listener to `127.0.0.1:9901`, which is where its health check probes (`ai:server/src/default.yaml:11-14`, `ai:Containerfile:154-157`).
+The built-in default is used only when no configuration file is passed, and the quickstart configuration has no `admin` block (`ai:server/src/default.yaml:1-5`, `ai:docs/getting-started/quickstart.md:24-57`).
+Add the `admin` block below to serve the same health endpoints with an explicit `-c` file.
+
+. Write the configuration to `praxis-ai.yaml`.
++
+[source,yaml]
+----
+admin:
+  metrics_address: "127.0.0.1:9901"
+
+listeners:
+  - name: ai
+    address: "0.0.0.0:8080"
+    filter_chains: [openai]
+
+filter_chains:
+  - name: openai
+    filters:
+      - filter: ai_operation
+      - filter: router
+        routes:
+          - path_prefix: "/v1"
+            cluster: openai_backend
+      - filter: headers
+        request_set:
+          - name: Host
+            value: api.openai.com
+      - filter: load_balancer
+        clusters:
+          - name: openai_backend
+            endpoints:
+              - "api.openai.com:443"
+            tls:
+              sni: "api.openai.com"
+----
+
+[NOTE]
+====
+This pipeline forwards the caller's `Authorization` header to OpenAI and holds no credentials of its own (`ai:docs/getting-started/quickstart.md:107-108`).
+It adds no conversation storage, tool execution, guardrails, or client authentication (`ai:docs/getting-started/quickstart.md:118-119`).
+====
+
+== Validate before the first start
+
+`--validate` runs the startup parsing and validation path, including filter pipeline construction and ordering checks, and it binds no listener ports (`praxis-ai-core:docs/operating/configuration.md:23-39`).
+It exits `0` on success, or non-zero with an error on stderr on failure (`praxis-ai-core:docs/operating/configuration.md:23-39`).
+The quickstart uses the same flag against the AI image (`ai:docs/getting-started/quickstart.md:69-78`).
+
+. Validate the configuration with the pinned image.
++
+Check: the configuration validates and the command exits zero.
++
+[source,bash,subs="attributes+"]
+----
+podman run --rm --platform linux/amd64 \
+  --volume "$PWD/praxis-ai.yaml:/etc/praxis/praxis-ai.yaml:ro" \
+  ghcr.io/praxis-proxy/ai:{ai-version} \
+  --validate -c /etc/praxis/praxis-ai.yaml
+----
+// expect: exit 0
+
+== Start the gateway and check liveness
+
+Start the gateway, publishing the proxy port on host loopback only (`ai:docs/getting-started/quickstart.md:78-87`).
+`--rm` removes the container when it stops (`ai:docs/getting-started/quickstart.md:124-127`), and `--name praxis-ai` gives the container the name used by the health and cleanup commands (`ai:docs/getting-started/quickstart.md:81-87`).
+
+. Start the gateway in the foreground.
++
+[source,bash,subs="attributes+"]
+----
+podman run --rm --name praxis-ai --platform linux/amd64 \
+  --publish 127.0.0.1:8080:8080 \
+  --volume "$PWD/praxis-ai.yaml:/etc/praxis/praxis-ai.yaml:ro" \
+  ghcr.io/praxis-proxy/ai:{ai-version} \
+  -c /etc/praxis/praxis-ai.yaml
+----
++
+Leave it running and open another terminal.
++
+Check: the health endpoint answers from inside the container.
++
+[source,bash]
+----
+podman exec praxis-ai wget -qO- http://127.0.0.1:9901/healthy
+----
+// expect: contains '"status":"ok"'
+
+`/healthy` is a liveness check: it returns `200 OK` with `{"status":"ok"}` once the server accepts connections, and it does not check upstreams (`praxis-ai-core:docs/operating/health-checking.md:243-246`).
+Neither admin listener has authentication, and this deployment publishes only port 8080 (`praxis-ai-core:docs/operating/configuration.md:135-138`).
+
+== Check readiness
+
+`/ready` is a readiness check (`praxis-ai-core:docs/operating/health-checking.md:252-260`).
+Without health checks it returns `{"status":"ok"}` (`praxis-ai-core:docs/operating/health-checking.md:258-260`).
+This configuration defines no active health checks.
+In both modes the endpoint returns `503` while the replica is initializing, draining, or stopped (`praxis-ai-core:docs/operating/health-checking.md:286-290`).
+
+. Check readiness through the container's health listener.
++
+Check: readiness reports ok.
++
+[source,bash]
+----
+podman exec praxis-ai wget -qO- http://127.0.0.1:9901/ready
+----
+// expect: contains '"status":"ok"'
+
+The default `readiness: serving` returns `200` once the replica is serving, even when a cluster has zero healthy endpoints (`praxis-ai-core:docs/operating/health-checking.md:262-275`).
+Set `admin.readiness: upstreams` to return `503` in that state (`praxis-ai-core:docs/operating/health-checking.md:277-284`).
+
+[WARNING]
+====
+A passing health check does not mean a request will succeed.
+`/healthy` does not check upstreams, and the default `/ready` reports `200` with a degraded cluster, so a healthy gateway can still fail a request (`praxis-ai-core:docs/operating/health-checking.md:243-275`, `ai:docs/getting-started/quickstart.md:110-116`).
+====
+
+== Send a first request
+
+The gateway forwards the caller's `Authorization` header to OpenAI and holds no credentials of its own (`ai:docs/getting-started/quickstart.md:91-108`).
+The request below sends a Responses request through the published port.
+
+. Export the key and a model your account can use.
++
+[source,bash]
+----
+export OPENAI_API_KEY='<your-openai-api-key>'
+export OPENAI_MODEL='<model-available-to-your-account>'
+----
+
+. Send the request.
++
+Check: the request returns HTTP 200 with a Responses JSON object from OpenAI.
++
+[source,bash]
+----
+curl --fail-with-body -sS -w '\nHTTP %{http_code}\n' \
+  http://127.0.0.1:8080/v1/responses \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer $OPENAI_API_KEY" \
+  -d "{\"model\": \"$OPENAI_MODEL\", \"input\": \"Hello\"}"
+----
+// expect: contains "HTTP 200"
+
+A successful request returns HTTP `200` and a Responses JSON object from OpenAI (`ai:docs/getting-started/quickstart.md:110-114`).
+An HTTP error with an OpenAI error body, for example `401` for a bad key, still means the gateway reached the provider; check the key, model access, and quota (`ai:docs/getting-started/quickstart.md:112-115`).
+For connection and startup failures, see xref:./diagnose.adoc[Diagnose a failing gateway] and xref:developer/troubleshoot.adoc[Troubleshoot your request path].
+
+== Clean up
+
+. Stop the gateway with Ctrl+C in its terminal; `--rm` removes the container (`ai:docs/getting-started/quickstart.md:124-127`).
++
+Check: the container is gone.
++
+[source,bash]
+----
+podman ps -a --filter name=praxis-ai --format '{{.Names}}'
+----
+// expect: not-contains "praxis-ai"
+
+. Clear the variables.
++
+Check: the variables are gone.
++
+[source,bash]
+----
+unset OPENAI_API_KEY OPENAI_MODEL
+printenv OPENAI_API_KEY OPENAI_MODEL
+----
+// expect: exit 1
+
+Delete `praxis-ai.yaml` if you no longer need it (`ai:docs/getting-started/quickstart.md:132`).
+
+== Where to go next
+
+* xref:./health-observability.adoc[Health, admin endpoints, and observability] covers readiness, metrics, and the loopback management API.
+* xref:./tls.adoc[TLS, mTLS, and certificates] terminates TLS on the listener and re-encrypts it upstream.
+* xref:./persistence.adoc[Persistence, retention, and recovery] adds the store backend that the experimental image needs.
+* xref:./config-lifecycle.adoc[Configuration lifecycle] applies configuration changes by reload or restart.
+* xref:./upgrades.adoc[Upgrades and version compatibility] covers the release lines and the AI image's Praxis snapshot.
+* xref:developer/first-request.adoc[Send your first AI request] builds on this request with status, body, and log inspection.
+* xref:configurer/route-ai.adoc[Route AI requests to providers and models] configures the routing filters.
+* xref:configurer/credentials.adoc[Provider credentials and secrets] moves the upstream credential from the caller to the gateway.
