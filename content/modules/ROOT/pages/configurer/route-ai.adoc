@@ -1,4 +1,289 @@
 = Route AI requests to providers and models
-:guide-no-sources:
 
-// STUB
+// Sources:
+// ai:docs/filters/README.md:12-17
+// ai:docs/filters/core/ai_operation.md:6
+// ai:docs/filters/apis/openai_responses_request.md:28
+// ai:docs/filters/routing/model_to_provider.md:6
+// ai:docs/filters/routing/model_to_provider.md:10
+// ai:docs/filters/routing/model_to_provider.md:12
+// ai:docs/filters/routing/model_to_provider.md:14
+// ai:docs/filters/routing/model_to_provider.md:18
+// ai:docs/filters/routing/model_to_provider.md:26-34
+// ai:docs/filters/routing/model_to_header.md:6
+// ai:docs/filters/routing/model_to_header.md:22
+// ai:docs/filters/routing/intelligent_route.md:7-9
+// ai:docs/filters/routing/intelligent_route.md:38-40
+// ai:docs/filters/routing/intelligent_route.md:137-142
+// ai:docs/filters/routing/intelligent_route.md:146-154
+// ai:docs/filters/routing/intelligent_route.md:165-181
+// ai:docs/filters/routing/intelligent_route.md:214-225
+// ai:docs/filters/routing/intelligent_route.md:651-659
+// ai:docs/filters/routing/intelligent_route.md:700-704
+// ai:docs/filters/routing/provider_route.md:6
+// ai:docs/filters/routing/provider_route.md:10
+// ai:docs/filters/routing/provider_route.md:18-22
+// ai:docs/filters/routing/provider_route.md:29-30
+// ai:docs/filters/apis/openai_responses_model_rewrite.md:6
+// ai:docs/filters/apis/openai_responses_model_rewrite.md:14
+// ai:docs/filters/apis/openai_responses_model_rewrite.md:16
+// ai:docs/filters/apis/openai_responses_model_rewrite.md:26
+// ai:docs/filters/apis/openai_responses_to_chat_completions.md:6
+// ai:docs/filters/apis/openai_responses_to_chat_completions.md:10
+// ai:docs/filters/apis/openai_responses_to_chat_completions.md:12
+// ai:docs/filters/apis/openai_responses_to_chat_completions.md:14
+// ai:docs/filters/apis/anthropic_messages_to_chat_completions.md:6
+// ai:docs/filters/agents/mcp.md:6
+// ai:docs/features.md:31-33
+// ai:docs/features.md:80-89
+// ai:docs/features.md:103
+// ai:docs/features.md:112
+// ai:docs/features.md:115-118
+// ai:docs/developing/release.md:135-143
+// ai:docs/guides/routing.md:3-5
+// ai:docs/guides/routing.md:15-20
+// ai:docs/guides/routing.md:22-27
+// ai:docs/guides/routing.md:36-46
+// ai:docs/guides/routing.md:48-51
+// ai:docs/getting-started/choose-client-and-provider.md:21
+// ai:docs/getting-started/choose-client-and-provider.md:39-43
+// ai:examples/configs/model-to-provider.yaml:15-43
+// praxis-ai-core:docs/filters/http/transformation/path_rewrite.md:6
+// praxis-ai-core:docs/filters/http/transformation/path_rewrite.md:10
+// praxis-ai-core:docs/filters/http/transformation/path_rewrite.md:22-24
+
+The gateway selects a provider backend for every AI request, and the configuration decides which one.
+Two decisions stay separate: a routing filter sets the destination cluster, and the `load_balancer` picks one endpoint inside that cluster and owns health checks and retries.
+The filters on this page choose a cluster by API format, model, or MCP tool name.
+None of them converts the protocol; a route that needs a different wire format adds a translator filter.
+
+== The cluster and endpoint split
+
+`intelligent_route` selects a cluster, not an endpoint within it.
+Configure upstream addresses, TLS, connection handling, and endpoint selection in the downstream `load_balancer`.
+A candidate is one offer to serve a model or tool through a named cluster; the selector picks a candidate, and the load balancer picks an endpoint in that cluster.
+`model_to_provider` follows the same split: an exact model and path select the mapping's `upstream` cluster, and a following `load_balancer` owns endpoint selection, health checks, and retries.
+Do not combine a routing selector with a competing `router` before the same `load_balancer`.
+
+Pick one filter to own routing.
+A static model alias needs no provider registry, while a dynamic provider catalog does.
+
+== Choose a routing filter
+
+[cols="1,2,3",options="header"]
+|===
+| Task | Filters | Selection input
+
+| Identify the client operation
+| `ai_operation`, then a protocol body owner
+| Request head and body; publishes the application protocol, operation, and detected format
+
+| Map a public model to one provider
+| `model_to_provider`, then `load_balancer`
+| Exact client model and path list
+
+| Select from a provider catalog
+| `model_to_header`, `intelligent_route`, then `load_balancer`
+| Promoted model header or MCP tool name against a routing snapshot
+
+| Route inside a provider
+| `peer_identity_trust`, then `provider_route`
+| Authenticated candidate ID, exact model, and path list
+
+| Rename client-facing models
+| `openai_responses_model_rewrite`
+| Alias table for Responses and Chat Completions create bodies
+|===
+
+API format decides whether a request can go native or needs translation.
+`ai_operation` classifies the client operation from the request head, and a protocol body owner publishes the detected format, such as `openai_responses` or `openai_chat_completions`.
+A native route sends the request to a provider that speaks that format, while a translated route adds an adapter before a provider that speaks another one.
+
+Model selection has two forms.
+`model_to_provider` maps an exact client-facing model and path list to a cluster and rewrites the body `model` to `target_model`.
+`model_to_header` promotes the body `model` to a request header, and `intelligent_route` matches that header against `inference_model` candidates.
+A trusted versioned overlay can also publish an inference provider profile with `api_format`, `path`, and `target_model`, which describes the selected provider request contract for downstream adapters.
+
+MCP tool selection uses the same selector.
+When `mcp.method` metadata exists, `intelligent_route` checks it before the model header; only `tools/call` routes, and it requires a valid `mcp.name`.
+Candidates of kind `mcp_tool` match that tool name.
+
+`provider_route` is an exact provider-local map, not another routing engine.
+The provider listener requires downstream mTLS and must run `peer_identity_trust` before this filter.
+The filter consumes `x-ai-routing-candidate`, `x-ai-routing-request-id`, and an optional revision, validates the candidate, model, and path against provider-local routes, and removes every `x-ai-routing-*` field before the backend hop.
+
+`openai_responses_model_rewrite` rewrites the `model` field in Responses and Chat Completions create bodies from `model_aliases`.
+Exact aliases win before single-wildcard aliases.
+The filter also refuses a repeated top-level `model` with HTTP 400.
+It is a rewrite filter and does not select a cluster.
+
+== Route natively by model
+
+A native route forwards the client's bytes to a provider that speaks the same API.
+The `model_to_provider` filter maps a stable public model ID to an existing cluster and a provider-specific target model, so application code keeps one model name while the backend receives the model it serves.
+Unmapped models and paths keep their body unchanged and use `fallback_upstream` when it is configured.
+
+. Write the model mapping and its clusters to `model-to-provider.yaml`.
++
+[source,yaml]
+----
+listeners:
+  - name: model-to-provider
+    address: "127.0.0.1:8080"
+    filter_chains:
+      - mapped-model
+
+filter_chains:
+  - name: mapped-model
+    filters:
+      - filter: model_to_provider
+        fallback_upstream: fallback
+        models:
+          - model: claude-sonnet-4-5
+            upstream: vertex
+            target_model: claude-sonnet-4-5@20250929
+            paths:
+              - /v1/messages
+              - /v1/messages/count_tokens
+      - filter: load_balancer
+        clusters:
+          - name: vertex
+            endpoints:
+              - "127.0.0.1:9001"
+          - name: fallback
+            endpoints:
+              - "127.0.0.1:9002"
+
+insecure_options:
+  allow_private_endpoints: true
+----
+
+. Validate the configuration with the standard gateway image.
++
+Check: the configuration validates and the command exits zero.
++
+[source,bash,subs="attributes+"]
+----
+podman run --rm --platform linux/amd64 \
+  -v "$PWD/model-to-provider.yaml:/etc/praxis/model-to-provider.yaml:ro" \
+  ghcr.io/praxis-proxy/ai:{ai-version} \
+  --validate -c /etc/praxis/model-to-provider.yaml
+----
+// expect: exit 0
+
+The route is native: the gateway forwards the request to the selected cluster without protocol conversion, so every backend in that cluster must speak the client protocol and serve the target model.
+`vertex` is only a cluster name in this example; it configures no provider authentication or endpoint translation.
+For a hosted provider, add cluster-selected credential injection after selection and configure Host, TLS/SNI, and the protocol adapter; xref:./credentials.adoc[Provider credentials and secrets] covers the secret side.
+
+A request for a mapped model reaches the first backend with the rewritten target model.
+A request for an unmapped model keeps its model string and reaches the fallback backend.
+The response carries the target model unless a provider response adapter restores the public ID.
+
+[source,bash]
+----
+curl --fail-with-body http://127.0.0.1:8080/v1/messages \
+  -H 'content-type: application/json' \
+  -H 'anthropic-version: 2023-06-01' \
+  -d '{"model":"claude-sonnet-4-5","max_tokens":64,"messages":[{"role":"user","content":"Hello"}]}'
+----
+
+== Translate to a Chat Completions backend
+
+A translated route lets a client keep its API while the gateway converts the request to another wire format.
+The Responses translator consumes the classification and state produced by `openai_responses_request`, converts create requests to Chat Completions, and converts finite Chat responses back to Responses resources.
+The translator converts streaming Chat Completions SSE responses incrementally.
+`path_rewrite` then changes the upstream endpoint from `/v1/responses` to `/v1/chat/completions`.
+
+. Write the translation chain to `responses-to-chat.yaml`.
++
+[source,yaml]
+----
+listeners:
+  - name: responses
+    address: "127.0.0.1:8080"
+    filter_chains: [responses-to-chat]
+
+filter_chains:
+  - name: responses-to-chat
+    filters:
+      - filter: ai_operation
+      - filter: openai_responses_request
+        on_invalid: reject
+      - filter: openai_responses_to_chat_completions
+        max_rewritten_body_bytes: 1048576
+      - filter: path_rewrite
+        replace:
+          pattern: "^/v1/responses/?$"
+          replacement: "/v1/chat/completions"
+        conditions:
+          - when:
+              path_prefix: "/v1/responses"
+              methods: [POST]
+      - filter: router
+        routes:
+          - path_prefix: "/"
+            cluster: chat-backend
+      - filter: load_balancer
+        clusters:
+          - name: chat-backend
+            endpoints:
+              - "127.0.0.1:3001"
+
+insecure_options:
+  allow_private_endpoints: true
+----
+
+. Validate the configuration with the experimental gateway image.
++
+Check: the configuration validates and the command exits zero.
++
+[source,bash,subs="attributes+"]
+----
+podman run --rm --platform linux/amd64 \
+  -v "$PWD/responses-to-chat.yaml:/etc/praxis/responses-to-chat.yaml:ro" \
+  ghcr.io/praxis-proxy/ai:{ai-experimental-image} \
+  --validate -c /etc/praxis/responses-to-chat.yaml
+----
+// expect: exit 0
+
+Requests that use `previous_response_id` also need `openai_responses_store` and `openai_responses_rehydrate` earlier in the pipeline; the translator fails closed when stored history has not been resolved.
+xref:./state-tools.adoc[State, tools, and conversations] configures those filters.
+
+Anthropic Messages clients use a different translator, `anthropic_messages_to_chat_completions`, with its own streaming adapter.
+
+== Fallback and failure behavior
+
+`fallback_upstream` handles unmatched requests only.
+When no model and path pair matches, `model_to_provider` leaves the body unchanged and selects `fallback_upstream` if it is configured.
+It does not retry a failed mapped inference on another provider.
+
+Without `fallback_upstream`, the filter leaves cluster selection unchanged.
+A load balancer still needs a selected cluster to forward the request, so the request fails downstream when no filter selected a cluster.
+
+Listing several provider clusters or candidates does not create fallback.
+A cluster may hold several endpoints.
+The following `load_balancer` owns endpoint selection, health checks, and retries inside that cluster.
+`intelligent_route` does not probe upstream health or retry another candidate when a selected upstream fails.
+Keeping other candidates in the list does not automatically send a request to them after an error.
+
+Ambiguous bodies fail early.
+`model_to_provider` refuses a body that repeats its top-level `model` with HTTP 400, including identical repeats, so it selects neither a mapping nor `fallback_upstream` from an ambiguous model.
+When `intelligent_route` finds no eligible candidate, the request receives HTTP 404.
+
+== Standard image limits
+
+Native forwarding and basic routing work on the standard Praxis AI {ai-version} image.
+The Responses translation on this page belongs to the experimental `openai-responses` group, so it needs the {ai-experimental-image} image or a source build with `openai-all`.
+The {ai-experimental-image} image builds `full,openai-all,store-all`, which adds the experimental OpenAI groups and the SQLite and PostgreSQL store backends.
+All the OpenAI groups depend on experimental Responses, and a store-backed group also needs a store backend at runtime.
+Managed Responses, stores, Conversations, and the agentic loop therefore need that image or a source build with `openai-all` and a store backend.
+The Anthropic Messages translator is a separate path; the client-and-provider table lists it as a standard build.
+
+== Where to go next
+
+xref:./route-http.adoc[Route HTTP traffic with the proxy] builds the core router and load balancer pipeline this page layers AI filters onto.
+xref:./credentials.adoc[Provider credentials and secrets] replaces caller credentials with a provider secret at the gateway.
+xref:./state-tools.adoc[State, tools, and conversations] adds response stores, Conversations, the agentic loop, MCP, and A2A.
+xref:./configuration-model.adoc[The configuration model] covers the YAML file, validation, and reload.
+xref:../reference/api-paths.adoc[API path compatibility matrix] records which client and provider paths are native, translated, or unsupported.
+xref:../architecture/routing-and-backends.adoc[Routing and backend selection] explains health checks, retries, and endpoint strategies behind the load balancer.
