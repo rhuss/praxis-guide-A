@@ -28,6 +28,7 @@
 // ai:docs/features.md:102-106
 // ai:docs/features.md:120-125
 // ai:server/Cargo.toml:24-84
+// ai:Cargo.toml:128
 // ai:docs/getting-started/choose-client-and-provider.md:15-27
 // ai:docs/getting-started/choose-client-and-provider.md:44-49
 // ai:docs/filters/apis/anthropic_messages_to_chat_completions.md:12
@@ -202,7 +203,7 @@ cargo build -p praxis-ai-proxy --no-default-features \
 ----
 
 The Claude Code, OpenCode, pi, and all-in-one examples use the `basic_auth` filter for client authentication; the native Codex example forwards the client Bearer credential, and the translated Codex example injects the backend credential.
-That filter is an experimental opt-in behind `basic-auth-filter`, outside the `full`, `openai-all`, and `store-all` groups, so a source build that runs those examples must name it too.
+The AI workspace enables the core `basic-auth-filter` on every build, so the stock AI image carries it and a source build that runs those examples does not need to name it.
 A configuration that names a filter the binary was built without fails at startup.
 The stock image rejects the experimental Responses filters for the same reason.
 

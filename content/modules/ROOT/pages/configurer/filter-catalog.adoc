@@ -3,7 +3,7 @@
 // Sources:
 // praxis-ai-core:docs/filters/README.md:5-7
 // praxis-ai-core:docs/filters/README.md:117-123
-// praxis-ai-core:docs/filters/README.md:177-184
+// praxis-ai-core:docs/filters/README.md:177-184,199-204
 // praxis-ai-core:docs/filters/README.md:693-700
 // praxis-ai-core:docs/filters/reference.md:8-15
 // praxis-ai-core:docs/filters/reference.md:17-25
@@ -92,12 +92,12 @@ Keep the two decisions separate: a routing filter sets the cluster, then `load_b
 | `router`
 | Routes requests to clusters based on path prefix and host header.
 | Standard proxy and AI
-| xref:./route-http.adoc[Route HTTP traffic]
+| xref:./route-http.adoc[Route HTTP traffic with the proxy]
 
 | `load_balancer`
 | Selects an upstream endpoint using the cluster's configured strategy.
 | Standard proxy and AI
-| xref:./route-http.adoc[Route HTTP traffic], xref:./tune-traffic.adoc[Tune traffic behavior]
+| xref:./route-http.adoc[Route HTTP traffic with the proxy], xref:./tune-traffic.adoc[Tune traffic behavior]
 
 | `endpoint_selector`
 | Selects an upstream endpoint from a trusted mutation source.
@@ -107,7 +107,7 @@ Keep the two decisions separate: a routing filter sets the cluster, then `load_b
 | `static_response`
 | Returns a fixed response without contacting any upstream.
 | Standard proxy and AI
-| xref:./route-http.adoc[Route HTTP traffic]
+| xref:./route-http.adoc[Route HTTP traffic with the proxy]
 
 | `redirect`
 | Returns a redirect response without contacting any upstream.
@@ -186,12 +186,12 @@ Transformation filters change headers, the request URL, or the shape of a proxy-
 | `headers`
 | Adds, sets, or removes headers on upstream requests and downstream responses.
 | Standard proxy and AI
-| xref:./route-http.adoc[Route HTTP traffic]
+| xref:./route-http.adoc[Route HTTP traffic with the proxy]
 
 | `path_rewrite`
 | Rewrites the request path before forwarding to the upstream.
 | Standard proxy and AI
-| xref:./route-ai.adoc[Route AI requests]
+| xref:./route-ai.adoc[Route AI requests to providers and models]
 
 | `url_rewrite`
 | Rewrites request URLs using regex substitution and query parameter manipulation before the request reaches upstream.
@@ -256,7 +256,7 @@ The core `guardrails` filter matches strings, regexes, and PII in headers and bo
 | `peer_identity_trust`
 | Validates that the downstream mTLS peer identity matches a configured trusted peer.
 | Standard AI; source build for the proxy with `spiffe`
-| xref:./route-ai.adoc[Route AI requests]
+| xref:./route-ai.adoc[Route AI requests to providers and models]
 |===
 
 == Observe traffic
@@ -271,17 +271,17 @@ They do not change routing or the request body.
 | `access_log`
 | Logs structured access records for each request and response.
 | Standard proxy and AI; the syslog sink needs `access-log-syslog`
-| xref:developer/troubleshoot.adoc[Troubleshoot requests]
+| xref:developer/troubleshoot.adoc[Troubleshoot your request path]
 
 | `request_id`
 | Ensures every request carries a correlation ID.
 | Standard proxy and AI
-| xref:developer/troubleshoot.adoc[Troubleshoot requests]
+| xref:developer/troubleshoot.adoc[Troubleshoot your request path]
 
 | `trace_context`
 | Propagates W3C Trace Context and `x-request-id` correlation.
 | Standard proxy and AI
-| xref:developer/troubleshoot.adoc[Troubleshoot requests]
+| xref:developer/troubleshoot.adoc[Troubleshoot your request path]
 
 | `cloud_events`
 | Generates structured CloudEvents and ships them to a configured HTTP endpoint.
@@ -326,7 +326,7 @@ Core `credential_injection` and AI `credential_inject` have different owners and
 | `intelligent_route`
 | Selects an upstream cluster from a site or capability descriptor by inference model name or MCP tool name.
 | Standard AI
-| xref:./route-ai.adoc[Route AI requests]
+| xref:./route-ai.adoc[Route AI requests to providers and models]
 
 | `llmisvc_model_provider_resolver`
 | Rewrites a publisher-ID body `model` value to the short model name for LLMISvc and KServe routing.
@@ -336,17 +336,17 @@ Core `credential_injection` and AI `credential_inject` have different owners and
 | `model_to_header`
 | Promotes the JSON `model` field from the request body to a request header.
 | Standard AI
-| xref:./route-ai.adoc[Route AI requests]
+| xref:./route-ai.adoc[Route AI requests to providers and models]
 
 | `model_to_provider`
 | Maps stable client-facing model IDs to existing upstream clusters and provider-specific target models.
 | Standard AI
-| xref:./route-ai.adoc[Route AI requests]
+| xref:./route-ai.adoc[Route AI requests to providers and models]
 
 | `provider_route`
 | Maps an authenticated intelligent routing selection to a private backend cluster inside a provider.
 | Standard AI, with `peer_identity_trust` earlier in the chain
-| xref:./route-ai.adoc[Route AI requests], xref:./credentials.adoc[Provider credentials and secrets]
+| xref:./route-ai.adoc[Route AI requests to providers and models], xref:./credentials.adoc[Provider credentials and secrets]
 |===
 
 == Control AI traffic
@@ -405,7 +405,7 @@ The experimental image carries the OpenAI state and tool groups, while the broke
 
 | `anthropic_mcp_connector`
 | Executes the Anthropic Messages MCP connector for non-Anthropic backends.
-| Source build with `anthropic-mcp-connector-filter`
+| Source build with `anthropic-mcp-connector-filter` (experimental)
 |
 
 | `anthropic_web_search`
@@ -481,7 +481,7 @@ The experimental image carries the OpenAI state and tool groups, while the broke
 
 == Where to go next
 
-* xref:./route-http.adoc[Route HTTP traffic] builds the router and load-balancer pipeline this catalog selects from.
-* xref:./route-ai.adoc[Route AI requests] chooses among the AI routing filters.
+* xref:./route-http.adoc[Route HTTP traffic with the proxy] builds the router and load-balancer pipeline this catalog selects from.
+* xref:./route-ai.adoc[Route AI requests to providers and models] chooses among the AI routing filters.
 * xref:./controls.adoc[Controls: guardrails, limits, metering] configures the AI control filters.
 * xref:./state-tools.adoc[State, tools, and conversations] configures the agent, tool, and state filters.
