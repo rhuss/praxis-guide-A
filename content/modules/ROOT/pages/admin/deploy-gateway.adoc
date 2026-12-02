@@ -19,7 +19,7 @@
 // ai:server/src/default.yaml:1-14
 // ai:Containerfile:150-159
 // praxis-ai-core:docs/operating/configuration.md:23-39,133-153
-// praxis-ai-core:crates/core/src/config/admin.rs:68,99-100
+// praxis-ai-core:crates/core/src/config/admin.rs:62-68,99-100
 // ai:server/src/main.rs:89-98
 // ai:server/src/server.rs:37-43
 // praxis-ai-core:docs/operating/health-checking.md:240-290
@@ -69,7 +69,7 @@ The listener binds `0.0.0.0:8080` so the published container port can reach it, 
 The health and metrics endpoints are served on `admin.metrics_address` (`praxis-ai-core:docs/operating/configuration.md:133-146`).
 The image's built-in default configuration binds that listener to `127.0.0.1:9901`, which is where its health check probes (`ai:server/src/default.yaml:11-14`, `ai:Containerfile:154-157`).
 The built-in default is used only when no configuration file is provided or discovered, and the quickstart configuration has no `admin` block (`ai:server/src/default.yaml:1-5`, `ai:server/src/server.rs:37-43`, `ai:docs/getting-started/quickstart.md:24-57`).
-Without that block, nothing binds 9901 and the image health check fails (`praxis-ai-core:crates/core/src/config/admin.rs:68,99-100`, `ai:server/src/main.rs:89-98`).
+Without that block, nothing binds 9901 and the image health check fails (`praxis-ai-core:crates/core/src/config/admin.rs:62-68,99-100`, `ai:server/src/main.rs:89-98`).
 Add the `admin` block below to serve the same health endpoints with an explicit `-c` file.
 
 . Write the configuration to `praxis-ai.yaml` in the current directory.
