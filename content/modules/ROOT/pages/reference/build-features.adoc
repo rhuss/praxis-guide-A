@@ -2,7 +2,7 @@
 
 // Sources:
 // praxis:Cargo.toml:77
-// praxis:crates/server/Cargo.toml:52
+// praxis:crates/server/Cargo.toml:53
 // praxis:Containerfile:41-42
 // praxis:docs/operating/build-features.md:3-6
 // praxis:docs/operating/build-features.md:8-15
@@ -12,7 +12,6 @@
 // praxis:docs/operating/build-features.md:78-81
 // praxis:docs/operating/build-features.md:145-177
 // praxis:docs/operating/build-features.md:179-252
-// praxis:docs/operating/build-features.md:254-274
 // praxis:docs/operating/fips.md:15-36
 // praxis:docs/operating/fips.md:57-63
 // praxis:docs/operating/fips.md:88-105
@@ -24,8 +23,8 @@
 // ai:Containerfile:10-11
 // ai:Cargo.toml:122-131
 // ai:Cargo.toml:132
-// ai:server/Cargo.toml:24-29
-// ai:server/Cargo.toml:74-76
+// ai:server/Cargo.toml:24-29,59
+// ai:server/Cargo.toml:74-77
 // ai:server/Cargo.toml:103-106
 // ai:filters/Cargo.toml:17-34
 // ai:apis/Cargo.toml:109-114
@@ -56,7 +55,7 @@ The feature names are exact; the image tags follow the release tag patterns.
 
 | `ghcr.io/praxis-proxy/praxis:{praxis-version}`
 | `praxis-proxy` defaults: `pingora`, `config-reload`, `admin-api`, `policy-builtins`
-| The Pingora backend, configuration and TLS hot reload, the admin endpoints, and the `policy` filter with every Policy builtin, the RustCrypto backend, and the experimental rate limiter (praxis:crates/server/Cargo.toml:52, praxis:docs/operating/build-features.md:8-15, 46-54).
+| The Pingora backend, configuration and TLS hot reload, the admin endpoints, and the `policy` filter with every Praxis Policy Engine (PPE) builtin, the RustCrypto backend, and the experimental rate limiter (praxis:crates/server/Cargo.toml:53, praxis:docs/operating/build-features.md:8-15, 46-54).
 
 | `ghcr.io/praxis-proxy/praxis:{praxis-version}-fips`
 | `pingora`, `config-reload`, `admin-api`
@@ -64,7 +63,7 @@ The feature names are exact; the image tags follow the release tag patterns.
 
 | `ghcr.io/praxis-proxy/ai:{ai-version}`
 | `full`, which currently contains `standard` (`aws-sigv4-filter`, `policy-engine`)
-| `aws_sigv4_sign`, the `policy` filter with the stable builtins, `basic_auth`, `peer_identity_trust`, and the iterative request router (ai:server/Cargo.toml:24-29, ai:filters/Cargo.toml:17-34, ai:Cargo.toml:122-131, ai:server/Cargo.toml:103-106, ai:apis/Cargo.toml:109-114).
+| `aws_sigv4_sign`, the `policy` filter with the stable builtins, `basic_auth`, `peer_identity_trust`, and the iterative request router (ai:server/Cargo.toml:24-29, ai:server/Cargo.toml:59, ai:filters/Cargo.toml:17-34, ai:Cargo.toml:122-131, ai:server/Cargo.toml:103-106, ai:apis/Cargo.toml:109-114).
 
 | `ghcr.io/praxis-proxy/ai:{ai-experimental-image}`
 | `full`, `openai-all`, `store-all`
@@ -74,7 +73,7 @@ The feature names are exact; the image tags follow the release tag patterns.
 | `aws-sigv4-filter`
 | The `aws-sigv4-filter` set: AWS request signing, with the policy engine, SQLite store, compaction, MCP tools, `azure_ad`, `gcp_adc`, and MCP tool dispatch excluded (ai:docs/operations/fips.md:16-43).
 
-| AGN operator and overlay-sync FIPS images
+| AI Grid Network (AGN) technical preview: operator and overlay-sync FIPS images
 | `fips` feature on the operator, overlay-sync, and enrollment crates
 | System OpenSSL for TLS and certificate identity crypto on a UBI 9 minimal base; the image selects the FIPS code path and does not enable FIPS mode on the host (grid:docs/fips.md:3-35).
 |===
@@ -96,12 +95,12 @@ The standalone image builds the `praxis-proxy` crate without a feature argument,
 | `config-reload`
 | on
 | Configuration-file and TLS-certificate hot reload through filesystem watching.
-| Both standard images (praxis:docs/operating/build-features.md:151, ai:Cargo.toml:130).
+| Both standard images (praxis:docs/operating/build-features.md:151, ai:Cargo.toml:131).
 
 | `admin-api`
 | on
 | The admin HTTP services: the management API on `admin.address` and `/healthy`, `/ready`, and `/metrics` on the metrics address.
-| Both standard images (praxis:docs/operating/build-features.md:152, ai:Cargo.toml:130).
+| Both standard images (praxis:docs/operating/build-features.md:152, ai:Cargo.toml:131).
 
 | `policy-builtins`
 | on in the standalone build
@@ -142,7 +141,7 @@ The Praxis AI FIPS build rejects a configuration that names an excluded filter a
 == OpenTelemetry
 
 `otel` is off by default and pulls in a heavy `opentelemetry` and `tonic` dependency graph; it is on only for distributed tracing (praxis:docs/operating/build-features.md:153, praxis-ai-core:docs/operating/build-features.md:134).
-Neither published image selects it: the standalone image builds the default features, and the Praxis AI `full` set does not include `otel` (praxis:Containerfile:41-42, ai:server/Cargo.toml:24-29, ai:docs/features.md:100-125).
+No published image selects it: the standalone image builds the default features, and the Praxis AI `full` set does not include `otel` (praxis:Containerfile:41-42, ai:server/Cargo.toml:24-29, ai:docs/features.md:100-125).
 
 The Praxis AI `opentelemetry` feature is a separate opt-in that adds AI routing decisions to the trace Praxis core creates and exports.
 It installs no exporter and parses no OpenTelemetry environment variables; exporting, propagation, sampling, and request lifecycle tracing are configured through Praxis core (ai:docs/architecture/opentelemetry.md:3-12).
@@ -249,19 +248,19 @@ The "Carried by" column names the published images or the source build that sele
 
 | `managed-websocket`
 | Local HTTP/1.1 WebSocket transport in the protocol crate; listener configuration support is planned separately (praxis-ai-core:docs/operating/build-features.md:155).
-| The AI snapshot lists it for library integration; no listener support yet.
+| No published image builds it; a source build for library integration has no listener support yet.
 |===
 
 The two core snapshots disagree on `forward_proxy`.
 The standalone {praxis-version} snapshot says the CONNECT runtime is not merged, so the block is parsed and validated but accepts no CONNECT requests (praxis:docs/operating/build-features.md:169, 221-225).
 The AI image's Praxis snapshot says CONNECT requests run the filter pipeline, the destination allowlist and the private-IP guard decide the dial, and the tunnel relays raw bytes under the configured timeouts (praxis-ai-core:docs/operating/build-features.md:150, 196-204).
-Neither published image builds the feature, so the difference applies only to a source build, and the snapshot you build decides the behavior.
+No published image builds the feature, so the difference applies only to a source build, and the snapshot you build decides the behavior.
 
 == Features that change this guide's advice
 
 - Managed Responses, response stores, Conversations, the agentic loop, and MCP tool execution inside managed Responses need the {ai-experimental-image} image or a source build with the matching features; the first AI request and basic routing use the standard image (ai:docs/features.md:78-98, ai:docs/developing/release.md:135-142).
   See xref:developer/tools-and-agents.adoc[Tools and agent traffic], xref:developer/conversation-state.adoc[Conversation state], xref:configurer/state-tools.adoc[State, tools, and conversations], and xref:admin/persistence.adoc[Persistence, retention, and recovery].
-- The token controls are separate opt-in features (`token-rate-limit-filter`, `token-quota-filter`, `token-ceiling-filter`) that neither the standard nor the {ai-experimental-image} image carries; they need a source build (ai:server/Cargo.toml:74-76, ai:docs/features.md:120-125).
+- The token controls are separate opt-in features (`token-rate-limit-filter`, `token-quota-filter`, `token-ceiling-filter`) that neither the standard nor the {ai-experimental-image} image carries; they need a source build (ai:server/Cargo.toml:74-77, ai:docs/features.md:120-125).
   See xref:configurer/controls.adoc[Controls: guardrails, limits, metering].
 - `iterative_request_router` pipelines run on every Praxis AI image, but a standalone proxy needs a source build with `iterative-request-router` (ai:apis/Cargo.toml:109-114, praxis:docs/operating/build-features.md:166).
   See xref:configurer/state-tools.adoc[State, tools, and conversations].
