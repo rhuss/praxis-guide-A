@@ -1,4 +1,300 @@
 = Filter catalog
-:guide-no-sources:
 
-// STUB
+// Sources:
+// praxis:docs/filters/README.md:3-11
+// praxis:docs/filters/reference.md:8-15
+// praxis:docs/filters/reference.md:27-39
+// praxis:docs/filters/reference.md:41-57
+// praxis:docs/filters/reference.md:59-66
+// praxis:docs/filters/http/security/policy.md:8,12
+// praxis:docs/filters/http/traffic_management/iterative_request_router.md:12-14
+// praxis:docs/operating/build-features.md:166
+// praxis-ai-core:docs/operating/build-features.md:147
+// ai:docs/filters/README.md:3-6
+// ai:docs/filters/reference.md:12-31
+// ai:docs/filters/reference.md:33-46
+// ai:docs/filters/reference.md:48-58
+// ai:docs/filters/reference.md:60-71
+// ai:docs/filters/reference.md:73-94
+// ai:docs/filters/reference.md:96-106
+// ai:docs/filters/reference.md:108-118
+// ai:docs/features.md:78-98
+// ai:docs/features.md:100-125
+// ai:docs/filters/apis/openai_responses_request.md:10
+// ai:docs/filters/agents/openai_agentic_loop.md:10
+// ai:docs/filters/control/token_rate_limit.md:10
+// ai:filters/src/register.rs:58,412-419
+
+A filter inspects or transforms traffic at one point in the request and response lifecycle, and a pipeline runs its filters in order.
+This page indexes the filters that the guide configures, grouped by the task each one performs.
+It is not a selection guide: to compare filters that serve the same task, see xref:../configurer/filter-catalog.adoc[Filter selection catalog].
+Each row gives the filter, its purpose, the build that carries it, and the page where the guide shows it in a pipeline or a filter fragment.
+A filter that appears only in an experimental build is marked as experimental.
+
+[cols="2,5",options="header"]
+|===
+| Label | Meaning
+
+| Standard proxy and AI
+| A core filter that both standard images carry in their default builds.
+
+| Standard AI
+| An AI filter in the default `full` build, which currently contains `standard`.
+
+| Experimental AI
+| A filter in the experimental OpenAI groups, carried by the {ai-experimental-image} image or a source build with the matching Cargo feature.
+
+| Source build with a named feature
+| A filter that no published image carries; build the binary with that Cargo feature.
+|===
+
+== Route and balance HTTP traffic
+
+[cols="2,4,3,3",options="header"]
+|===
+| Filter | Purpose | Availability | Shown in
+
+| `router`
+| Routes requests to clusters based on path prefix and host header.
+| Standard proxy and AI
+| xref:configurer/route-http.adoc[Route HTTP traffic with the proxy]
+
+| `load_balancer`
+| Selects an upstream endpoint using the cluster's configured strategy.
+| Standard proxy and AI
+| xref:configurer/route-http.adoc[Route HTTP traffic with the proxy]
+
+| `static_response`
+| Returns a fixed response without contacting any upstream.
+| Standard proxy and AI
+| xref:configurer/route-http.adoc[Route HTTP traffic with the proxy]
+
+| `headers`
+| Adds, sets, or removes headers on upstream requests and downstream responses.
+| Standard proxy and AI
+| xref:configurer/route-http.adoc[Route HTTP traffic with the proxy]
+
+| `path_rewrite`
+| Rewrites the request path before forwarding to the upstream.
+| Standard proxy and AI
+| xref:configurer/route-ai.adoc[Route AI requests to providers and models]
+|===
+
+== Bound and protect traffic
+
+[cols="2,4,3,3",options="header"]
+|===
+| Filter | Purpose | Availability | Shown in
+
+| `timeout`
+| Enforces a maximum end-to-end latency from request receipt to response headers.
+| Standard proxy and AI
+| xref:configurer/tune-traffic.adoc[Tune traffic behavior]
+
+| `circuit_breaker`
+| Rejects requests to clusters whose circuit is open.
+| Standard proxy and AI
+| xref:configurer/tune-traffic.adoc[Tune traffic behavior]
+
+| `rate_limit`
+| Token bucket rate limiter that rejects excess traffic with 429.
+| Standard proxy and AI
+| xref:configurer/tune-traffic.adoc[Tune traffic behavior]
+|===
+
+== Observe traffic
+
+[cols="2,4,3,3",options="header"]
+|===
+| Filter | Purpose | Availability | Shown in
+
+| `request_id`
+| Ensures every request carries a correlation ID.
+| Standard proxy and AI
+| xref:admin/health-observability.adoc[Health, admin endpoints, and observability]
+
+| `access_log`
+| Logs structured access records for each request and response.
+| Standard proxy and AI
+| xref:admin/health-observability.adoc[Health, admin endpoints, and observability]
+
+| `time_to_first_token`
+| Measures time-to-first-token for streaming AI responses.
+| Standard AI
+| xref:admin/health-observability.adoc[Health, admin endpoints, and observability]
+|===
+
+== Classify and prepare AI requests
+
+[cols="2,4,3,3",options="header"]
+|===
+| Filter | Purpose | Availability | Shown in
+
+| `ai_operation`
+| Classifies supported AI operations from the request head.
+| Standard AI
+| xref:configurer/route-ai.adoc[Route AI requests to providers and models]
+
+| `openai_responses_request`
+| Processes a Responses request body once and initializes state.
+| Experimental AI (`{ai-experimental-image}`)
+| xref:configurer/route-ai.adoc[Route AI requests to providers and models]
+
+| `openai_tool_parse`
+| Parses tool definitions and `tool_choice` from Responses API request bodies and promotes routing facts to metadata and filter results without mutating the body.
+| Standard AI
+| xref:configurer/state-tools.adoc[State, tools, and conversations]
+
+| `state_owner`
+| Establishes a normalized `StateOwner` from trusted identity sources.
+| Standard AI
+| xref:configurer/state-tools.adoc[State, tools, and conversations]
+|===
+
+== Route AI requests
+
+[cols="2,4,3,3",options="header"]
+|===
+| Filter | Purpose | Availability | Shown in
+
+| `model_to_provider`
+| Maps stable client-facing model IDs to existing upstream clusters and provider-specific target models.
+| Standard AI
+| xref:configurer/route-ai.adoc[Route AI requests to providers and models]
+
+| `model_to_header`
+| Promotes the JSON `model` field from the request body to a request header.
+| Standard AI
+| xref:configurer/controls.adoc[Controls: guardrails, limits, metering]
+|===
+
+== Translate AI requests
+
+[cols="2,4,3,3",options="header"]
+|===
+| Filter | Purpose | Availability | Shown in
+
+| `openai_responses_to_chat_completions`
+| Translates canonical Responses create requests for a Chat Completions backend.
+| Experimental AI (`{ai-experimental-image}`)
+| xref:configurer/route-ai.adoc[Route AI requests to providers and models]
+|===
+
+== Manage state, conversations, and tools
+
+[cols="2,4,3,3",options="header"]
+|===
+| Filter | Purpose | Availability | Shown in
+
+| `openai_responses_store`
+| Persists Responses API responses to the configured response store backend.
+| Experimental AI (`{ai-experimental-image}`); needs a store backend
+| xref:configurer/state-tools.adoc[State, tools, and conversations]
+
+| `openai_responses_rehydrate`
+| Validates `previous_response_id` and populates the response state with the stored history.
+| Experimental AI (`{ai-experimental-image}`); needs a store backend
+| xref:configurer/state-tools.adoc[State, tools, and conversations]
+
+| `openai_responses_proxy`
+| Rebuilds the request body from the response state when present.
+| Experimental AI (`{ai-experimental-image}`)
+| xref:configurer/state-tools.adoc[State, tools, and conversations]
+
+| `openai_conversations`
+| Handles all `/v1/conversations` endpoints locally.
+| Experimental AI (`{ai-experimental-image}`); needs a store backend
+| xref:configurer/state-tools.adoc[State, tools, and conversations]
+
+| `iterative_request_router`
+| Runs a bounded loop of sub-requests through named step pipelines.
+| Standard AI image; source build for the proxy with `iterative-request-router`
+| xref:configurer/state-tools.adoc[State, tools, and conversations]
+
+| `openai_stream_events`
+| Composes the current iterative-router execution into one logical Responses stream.
+| Experimental AI (`{ai-experimental-image}`)
+| xref:configurer/state-tools.adoc[State, tools, and conversations]
+
+| `openai_agentic_loop`
+| Controls the agentic loop for the Responses API pipeline.
+| Experimental AI (`{ai-experimental-image}`)
+| xref:configurer/state-tools.adoc[State, tools, and conversations]
+
+| `openai_mcp_connector`
+| Discovers and executes MCP tools for the Responses API agentic loop.
+| Experimental AI (`{ai-experimental-image}`); needs a store backend
+| xref:configurer/state-tools.adoc[State, tools, and conversations]
+
+| `mcp`
+| Extracts MCP protocol metadata from JSON-RPC request bodies and promotes it to request headers, filter results, and durable metadata.
+| Standard AI
+| xref:configurer/state-tools.adoc[State, tools, and conversations]
+
+| `a2a`
+| Extracts A2A protocol metadata from JSON-RPC request bodies and promotes it to request headers, filter results, and durable metadata for routing.
+| Standard AI
+| xref:configurer/state-tools.adoc[State, tools, and conversations]
+|===
+
+== Control AI traffic, credentials, and policy
+
+[cols="2,4,3,3",options="header"]
+|===
+| Filter | Purpose | Availability | Shown in
+
+| `ai_guardrails`
+| Calls an external AI guardrail provider to evaluate request and response bodies.
+| Standard AI
+| xref:configurer/controls.adoc[Controls: guardrails, limits, metering]
+
+| `stream_usage_inject`
+| Injects `stream_options.include_usage = true` into streaming OpenAI chat-completions requests so the upstream response contains token usage.
+| Standard AI
+| xref:configurer/controls.adoc[Controls: guardrails, limits, metering]
+
+| `token_count`
+| Extracts token usage from AI inference responses and writes unified counts to `filter_metadata`.
+| Standard AI
+| xref:configurer/controls.adoc[Controls: guardrails, limits, metering]
+
+| `token_ceiling`
+| Rejects provider-bound requests whose estimated serialized request body or requested output exceeds configured limits.
+| Source build with `token-ceiling-filter` (experimental)
+| xref:configurer/controls.adoc[Controls: guardrails, limits, metering]
+
+| `token_rate_limit`
+| Reserves an estimated token cost at admission and reconciles it against actual usage after the response.
+| Source build with `token-rate-limit-filter` (experimental)
+| xref:configurer/controls.adoc[Controls: guardrails, limits, metering]
+
+| `identity_header_guard`
+| Captures request headers matching a configured prefix into `filter_metadata` and removes them from the upstream request.
+| Standard AI
+| xref:configurer/controls.adoc[Controls: guardrails, limits, metering]
+
+| `external_metering`
+| Integrates with an external metering service for pre-request balance checks and post-response token usage reporting.
+| Standard AI
+| xref:configurer/controls.adoc[Controls: guardrails, limits, metering]
+
+| `credential_injection`
+| Injects per-cluster API credentials into upstream requests.
+| Standard proxy and AI
+| xref:configurer/controls.adoc[Controls: guardrails, limits, metering]
+
+| `credential_inject`
+| Replaces caller credentials with the upstream credential selected by `intelligent_route` or `provider_route`.
+| Standard AI
+| xref:configurer/credentials.adoc[Provider credentials and secrets]
+
+| `callout_credentials`
+| Establishing filter that captures typed per-user callout secrets from ingress headers.
+| Standard AI
+| xref:configurer/credentials.adoc[Provider credentials and secrets]
+
+| `policy`
+| Embeds the Praxis Policy Engine in-process for identity, route policy, token exchange, redaction, and audit.
+| Standard proxy and AI
+| xref:configurer/policy-model.adoc[The policy model and a first policy]
+|===
