@@ -225,6 +225,12 @@ rules:
       - '--validate'
       - 'restart'
       - 'xref:\.\./configurer/configuration-model\.adoc'
+  - glob: content/modules/ROOT/pages/admin/upgrades.adoc
+    require:
+      - '\{baseline-date\}'
+      - 'rollback'
+      - '\[WARNING\]'
+      - 'xref:\./deploy-gateway\.adoc'
   - glob: content/modules/ROOT/pages/**/*.adoc
     forbid:
       - '\bdocker\s+(run|pull|network|rm|exec)\b'
