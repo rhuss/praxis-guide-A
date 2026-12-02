@@ -18,7 +18,10 @@
 // ai:Cargo.toml:132
 // ai:server/src/default.yaml:1-14
 // ai:Containerfile:150-159
-// praxis-ai-core:docs/operating/configuration.md:133-153
+// praxis-ai-core:docs/operating/configuration.md:23-39,133-153
+// praxis-ai-core:crates/core/src/config/admin.rs:68,99-100
+// ai:server/src/main.rs:89-98
+// ai:server/src/server.rs:37-43
 // praxis-ai-core:docs/operating/health-checking.md:240-290
 
 Praxis AI is alpha software (`ai:docs/getting-started/quickstart.md:3-6`).
@@ -31,7 +34,7 @@ xref:./upgrades.adoc[Upgrades and version compatibility] covers the version skew
 
 The supported release artifact is the Praxis AI container image on GitHub Container Registry (`ai:docs/developing/release.md:16-19`).
 Pushing a release tag builds the multi-stage Alpine image and pushes it to `ghcr.io/praxis-proxy/ai` (`ai:docs/developing/release.md:103-110`).
-The release produces a `<version>` tag, a `<major>.<minor>` tag, and a `latest` tag (`ai:docs/developing/release.md:120-133`).
+The release also produces a `sha-<hash>` tag for every run, plus a `<version>`, a `<major>.<minor>`, and a `latest` tag (`ai:docs/developing/release.md:120-133`).
 Use the version tag `{ai-version}` so the deployment names one release.
 
 Every standard publish also pushes an `-experimental` and a `-fips` variant under the same tag (`ai:docs/developing/release.md:135-146`).
@@ -57,7 +60,7 @@ podman image inspect --format '{{.Os}}/{{.Architecture}}' ghcr.io/praxis-proxy/a
 
 The image entrypoint is `praxis-ai` and its working directory is `/etc/praxis` (`ai:docs/getting-started/quickstart.md:61-64`).
 Mount the configuration read-only and pass its path with `-c` (`ai:docs/getting-started/quickstart.md:62-64`).
-The configuration directory is root-owned, so the container reads the file but does not write it (`ai:docs/developing/release.md:246-247`).
+The configuration directory is root-owned and mounted read-only, so the container reads the file but does not write it (`ai:docs/developing/release.md:246-247`).
 
 The configuration below routes `/v1` to `api.openai.com` and sets the upstream `Host` header and TLS SNI (`ai:docs/getting-started/quickstart.md:24-57`).
 The `ai_operation` filter identifies the operation from the HTTP method, normalized path, and protocol headers, and it never reads the body (`ai:docs/architecture/ai-inference.md:32-43`).
@@ -65,10 +68,11 @@ The listener binds `0.0.0.0:8080` so the published container port can reach it, 
 
 The health and metrics endpoints are served on `admin.metrics_address` (`praxis-ai-core:docs/operating/configuration.md:133-146`).
 The image's built-in default configuration binds that listener to `127.0.0.1:9901`, which is where its health check probes (`ai:server/src/default.yaml:11-14`, `ai:Containerfile:154-157`).
-The built-in default is used only when no configuration file is passed, and the quickstart configuration has no `admin` block (`ai:server/src/default.yaml:1-5`, `ai:docs/getting-started/quickstart.md:24-57`).
+The built-in default is used only when no configuration file is provided or discovered, and the quickstart configuration has no `admin` block (`ai:server/src/default.yaml:1-5`, `ai:server/src/server.rs:37-43`, `ai:docs/getting-started/quickstart.md:24-57`).
+Without that block, nothing binds 9901 and the image health check fails (`praxis-ai-core:crates/core/src/config/admin.rs:68,99-100`, `ai:server/src/main.rs:89-98`).
 Add the `admin` block below to serve the same health endpoints with an explicit `-c` file.
 
-. Write the configuration to `praxis-ai.yaml`.
+. Write the configuration to `praxis-ai.yaml` in the current directory.
 +
 [source,yaml]
 ----
@@ -153,7 +157,7 @@ podman exec praxis-ai wget -qO- http://127.0.0.1:9901/healthy
 // expect: contains '"status":"ok"'
 
 `/healthy` is a liveness check: it returns `200 OK` with `{"status":"ok"}` once the server accepts connections, and it does not check upstreams (`praxis-ai-core:docs/operating/health-checking.md:243-246`).
-Neither admin listener has authentication, and this deployment publishes only port 8080 (`praxis-ai-core:docs/operating/configuration.md:135-138`).
+The admin listener has no authentication, and this deployment publishes only port 8080 (`praxis-ai-core:docs/operating/configuration.md:135-138`).
 
 == Check readiness
 
@@ -183,7 +187,7 @@ A passing health check does not mean a request will succeed.
 
 == Send a first request
 
-The gateway forwards the caller's `Authorization` header to OpenAI and holds no credentials of its own (`ai:docs/getting-started/quickstart.md:91-108`).
+In this configuration, the gateway forwards the caller's `Authorization` header to OpenAI and holds no credentials of its own (`ai:docs/getting-started/quickstart.md:91-108`).
 The request below sends a Responses request through the published port.
 
 . Export the key and a model your account can use.
