@@ -10,6 +10,10 @@
 // praxis:docs/filters/http/traffic_management/iterative_request_router.md:12-14
 // praxis:docs/operating/build-features.md:166
 // praxis-ai-core:docs/operating/build-features.md:147
+// praxis-ai-core:docs/filters/reference.md:39
+// praxis-ai-core:docs/filters/http/security/policy.md:6
+// ai:apis/Cargo.toml:109-114
+// ai:server/Cargo.toml:24-27,59
 // ai:docs/filters/README.md:3-6
 // ai:docs/filters/reference.md:12-31
 // ai:docs/filters/reference.md:33-46
@@ -19,10 +23,12 @@
 // ai:docs/filters/reference.md:96-106
 // ai:docs/filters/reference.md:108-118
 // ai:docs/features.md:78-98
+// ai:docs/developing/release.md:135-142
 // ai:docs/features.md:100-125
 // ai:docs/filters/apis/openai_responses_request.md:10
 // ai:docs/filters/agents/openai_agentic_loop.md:10
 // ai:docs/filters/control/token_rate_limit.md:10
+// ai:docs/filters/agents/mcp.md:6-8
 // ai:filters/src/register.rs:58,412-419
 
 A filter inspects or transforms traffic at one point in the request and response lifecycle, and a pipeline runs its filters in order.
@@ -42,13 +48,13 @@ A filter that appears only in an experimental build is marked as experimental.
 | An AI filter in the default `full` build, which currently contains `standard`.
 
 | Experimental AI
-| A filter in the experimental OpenAI groups, carried by the {ai-experimental-image} image or a source build with the matching Cargo feature.
+| A filter in the experimental OpenAI groups, carried by the {ai-experimental-image} image or a source build with the matching Cargo feature (`ai:docs/developing/release.md:135-142`).
 
 | Source build with a named feature
 | A filter that no published image carries; build the binary with that Cargo feature.
 |===
 
-== Route and balance HTTP traffic
+== Route, shape, and balance HTTP traffic
 
 [cols="2,4,3,3",options="header"]
 |===
@@ -208,7 +214,7 @@ A filter that appears only in an experimental build is marked as experimental.
 
 | `iterative_request_router`
 | Runs a bounded loop of sub-requests through named step pipelines.
-| Standard AI image; source build for the proxy with `iterative-request-router`
+| Standard AI image (`ai:apis/Cargo.toml:109-114`); source build for the proxy with `iterative-request-router`
 | xref:configurer/state-tools.adoc[State, tools, and conversations]
 
 | `openai_stream_events`
@@ -227,7 +233,7 @@ A filter that appears only in an experimental build is marked as experimental.
 | xref:configurer/state-tools.adoc[State, tools, and conversations]
 
 | `mcp`
-| Extracts MCP protocol metadata from JSON-RPC request bodies and promotes it to request headers, filter results, and durable metadata.
+| Extracts MCP protocol metadata from JSON-RPC request bodies, promotes it to request headers, filter results, and durable metadata, and brokers configured MCP tool catalogs (`ai:docs/filters/agents/mcp.md:6-8`).
 | Standard AI
 | xref:configurer/state-tools.adoc[State, tools, and conversations]
 
@@ -260,12 +266,12 @@ A filter that appears only in an experimental build is marked as experimental.
 
 | `token_ceiling`
 | Rejects provider-bound requests whose estimated serialized request body or requested output exceeds configured limits.
-| Source build with `token-ceiling-filter` (experimental)
+| Source build with `token-ceiling-filter` (experimental; no published image carries it, `ai:docs/developing/release.md:135-142`)
 | xref:configurer/controls.adoc[Controls: guardrails, limits, metering]
 
 | `token_rate_limit`
 | Reserves an estimated token cost at admission and reconciles it against actual usage after the response.
-| Source build with `token-rate-limit-filter` (experimental)
+| Source build with `token-rate-limit-filter` (experimental; no published image carries it, `ai:docs/developing/release.md:135-142`)
 | xref:configurer/controls.adoc[Controls: guardrails, limits, metering]
 
 | `identity_header_guard`
@@ -294,7 +300,7 @@ A filter that appears only in an experimental build is marked as experimental.
 | xref:configurer/credentials.adoc[Provider credentials and secrets]
 
 | `policy`
-| Embeds the Praxis Policy Engine in-process for identity, route policy, token exchange, redaction, and audit.
-| Standard proxy and AI
+| Embeds the Praxis Policy Engine in-process for identity, route policy, token exchange, redaction, and audit (`praxis:docs/filters/http/security/policy.md:12`, `praxis-ai-core:docs/filters/http/security/policy.md:6`).
+| Standard proxy and AI (`ai:server/Cargo.toml:24-27,59`)
 | xref:configurer/policy-model.adoc[The policy model and a first policy]
 |===
