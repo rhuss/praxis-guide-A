@@ -5,7 +5,7 @@
 // ai:docs/guides/managed-responses.md:33-35
 // ai:docs/guides/managed-responses.md:39-42
 // ai:docs/guides/managed-responses.md:145-148
-// ai:docs/guides/managed-responses.md:170-172
+// ai:docs/guides/managed-responses.md:170-179
 // ai:docs/guides/managed-responses.md:211-224
 // ai:docs/guides/managed-responses.md:252
 // ai:docs/operations/store/schema-migration.md:3-5,12
@@ -36,7 +36,7 @@
 // ai:docs/filters/core/state_owner.md:6,10
 // ai:apis/src/openai/responses/rehydrate/mod.rs:1660-1683
 // ai:apis/src/openai/responses/rehydrate/mod.rs:1819-1825
-// ai:apis/src/openai/responses/store/filter.rs:203,1333-1335,1636-1641
+// ai:apis/src/openai/responses/store/filter.rs:203,730-736,1276-1278,1333-1335,1353-1355,1636-1641
 
 A managed Responses pipeline lets the gateway hold the history that a client would otherwise resend on every turn.
 The client sends new input with an identifier, and the gateway replays the stored turns into inference.
