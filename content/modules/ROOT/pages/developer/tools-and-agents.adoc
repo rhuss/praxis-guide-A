@@ -1,4 +1,192 @@
 = Tools and agent traffic
-:guide-no-sources:
 
-// STUB
+// Sources:
+// ai:docs/conformance/openai-responses-state-conformance.md:3-9
+// ai:docs/conformance/openai-responses-state-conformance.md:27
+// ai:docs/conformance/openai-responses-state-conformance.md:97
+// ai:docs/features.md:80-89
+// ai:docs/features.md:104
+// ai:docs/features.md:111
+// ai:docs/features.md:113-118
+// ai:docs/filters/agents/openai_agentic_loop.md:6-14
+// ai:docs/filters/agents/openai_agentic_loop.md:20
+// ai:docs/filters/agents/openai_mcp_connector.md:6-14
+// ai:docs/filters/agents/openai_mcp_connector.md:24
+// ai:docs/filters/agents/openai_mcp_connector.md:31-34
+// ai:docs/filters/agents/openai_mcp_connector.md:37
+// ai:docs/filters/agents/mcp.md:6-14
+// ai:docs/filters/agents/mcp.md:18-24
+// ai:docs/filters/agents/mcp.md:41-45
+// ai:docs/filters/agents/mcp.md:52
+// ai:docs/architecture/agentic-protocols.md:31
+// ai:docs/architecture/agentic-protocols.md:102-104
+// ai:docs/architecture/agentic-protocols.md:184-194
+// ai:docs/architecture/agentic-protocols.md:203-214
+// ai:docs/architecture/agentic-protocols.md:247-249
+// ai:docs/architecture/agentic-protocols.md:264-274
+// ai:docs/architecture/agentic-protocols.md:276-295
+// ai:docs/filters/agents/a2a.md:6-10
+// ai:docs/guides/managed-responses.md:3-7
+// ai:docs/guides/managed-responses.md:26-35
+// ai:docs/guides/managed-responses.md:39-42
+// ai:docs/guides/managed-responses.md:145-146
+// ai:docs/guides/managed-responses.md:170-190
+// ai:docs/guides/managed-responses.md:196
+// ai:docs/guides/managed-responses.md:201-202
+// ai:docs/architecture/response-store.md:3-4
+// ai:docs/architecture/response-store.md:66-68
+// ai:docs/architecture/response-store.md:211-229
+// ai:docs/architecture/response-store.md:373
+// ai:docs/architecture/response-store.md:393-396
+// ai:docs/filters/agents/openai_conversations.md:6
+// ai:docs/filters/agents/openai_conversations.md:14
+
+Tool use turns one request into a sequence: the client declares tools, the model returns calls, and something executes those calls and returns the results.
+This page covers the client's side of that sequence for the Praxis AI gateway: what you send, what the gateway forwards or executes, and the identifiers you keep between turns.
+xref:./choose-api-path.adoc[Choose your API path] decides whether your client reaches a native or a translated backend.
+xref:./first-request.adoc[Send your first AI request] proves the request path before you add tools.
+
+== What a tool exchange looks like
+
+On the Responses API, a client declares tools with `tools` and `tool_choice`.
+The client can receive a function call and submit its output on a later turn.
+A minimal passthrough chain forwards every field to the backend and claims none of the state behavior, so the client runs the loop itself.
+Client function tools go back to the client to execute, because a recognized tool declaration does not mean the gateway has an executor for it.
+The managed pipeline moves part of that loop into the gateway.
+Native forwarding needs no managed Responses feature and leaves state and hosted tools to the upstream.
+
+== Build prerequisites
+
+The capabilities on this page do not share one build:
+
+[cols="2,2,2",options="header"]
+|===
+| Capability | Feature | Where it comes from
+
+| Agentic loop (`openai_agentic_loop`)
+| `openai-agentic-loop`
+| {ai-experimental-image} or a source build with the feature
+
+| Managed Model Context Protocol (MCP) tool execution (`openai_mcp_connector`)
+| `openai-mcp-tools`
+| {ai-experimental-image} or a source build with a store backend
+
+| MCP and Agent-to-Agent (A2A) protocol filters (`mcp`, `a2a`)
+| none
+| every build
+|===
+
+The default `praxis-ai-proxy` build selects `full`, which currently contains `standard`, and excludes Responses, Conversations, their stores, and the agentic loop.
+`openai-agentic-loop` also enables `openai-responses` and the `experimental` marker.
+`openai-mcp-tools` adds `openai_mcp_connector` and `openai_mcp_streaming_selector`, and it needs a store backend.
+The {ai-experimental-image} image builds `full,openai-all,store-all`.
+A source build can select `openai-all` with a store backend such as `store-sqlite` or `store-postgres`.
+The MCP and A2A protocol filters are always compiled, with no feature flag.
+
+== Run the tool loop in the gateway
+
+`openai_agentic_loop` is the loop controller for a managed Responses pipeline.
+It manages iteration bookkeeping, extracts tool calls from non-streaming response bodies, and evaluates loop control at end of stream, writing filter results for `iterative_request_router` transitions.
+It also extracts `tool_search_call` items into the request state so `openai_mcp_connector` can load deferred connectors on the next iteration.
+`max_infer_iters` bounds the inference rounds: the field accepts 1 to 100 and defaults to 10, and the loop returns HTTP 508 Loop Detected when the counter reaches the limit.
+
+Configure the connector once, inside the inference step, before `openai_agentic_loop` and `openai_responses_proxy`.
+The first round expands eager MCP declarations into admitted functions and records an `mcp_list_tools` item for each resolved server.
+The connector executes its assignments on re-entry and appends each result using the original call ID.
+A connector's tool policy defaults to `deny`.
+
+An MCP tool can require approval.
+When the model selects one, the response carries an `mcp_approval_request` instead of an execution.
+Approve it with a new request that sends the returned response ID as `previous_response_id`, the same tools declaration, and an `mcp_approval_response` input item with `approval_request_id` and `approve`.
+A denial executes no tool calls.
+Pending approvals correlate through `previous_response_id`, so the pipeline needs `openai_responses_store` and `openai_responses_rehydrate`.
+
+=== Managed MCP tools are not the MCP broker
+
+`openai_mcp_connector` discovers and executes MCP tools for the Responses agentic loop.
+This is a different capability from the `mcp` protocol broker below.
+The connector needs the `openai-mcp-tools` feature, a store backend, and an MCP server it can reach.
+With `require_connector` false, a client-selected `server_url` is allowed; otherwise each tool entry must reference an operator-configured connector.
+Its `connectors` list maps connector IDs to server URLs.
+
+== MCP traffic through the gateway
+
+An agent or client can send MCP JSON-RPC to the path that the `mcp` filter serves.
+The filter parses the envelope and promotes the method, tool, resource, or prompt name, the JSON-RPC kind, the protocol version, and session presence.
+Recognized methods include `initialize`, `tools/call`, `tools/list`, `resources/read`, `resources/list`, `prompts/get`, `prompts/list`, and `ping`.
+A method that needs a name selector, such as `tools/call`, returns a JSON-RPC error when the selector is missing and `on_invalid` is `reject`.
+
+With a `servers` catalog the filter acts as a broker over static tool catalogs.
+`initialize`, `tools/list`, `ping`, `notifications/initialized`, and `tools/call` are the broker methods, and `tools/list` returns the tools of all configured servers as one catalog.
+The default `current` profile is session-based, and `stateless` selects the alternate profile.
+In the current profile, `tools/call` returns JSON-RPC error `-32601` unless `backend_sessions` is configured.
+With `backend_sessions`, the broker runs the backend handshake once per `(Mcp-Session-Id, server)` pair and forwards the call with the backend session ID.
+A backend `404` drops the mapping, so the next call reinitializes.
+
+The session map lives in memory, in one filter instance.
+`max_sessions` caps it and evicts least recently used entries, and `idle_timeout_ms` expires idle entries.
+A mapping used by an in-flight handshake or call is not evicted until that request completes.
+When every mapping is in use, a call for a new pair fails with `session_capacity`.
+Several broker replicas behind one gateway address are not supported yet.
+
+With `backend_sessions`, the broker accepts only `Mcp-Session-Id` values it issued and that no `DELETE` ended.
+An ID carries a sequence number, random bytes, and an HMAC-SHA256 tag, so validation needs no per-session state.
+A well-formed ID the broker did not issue, or one a `DELETE` ended, gets HTTP 404 on every method, and the client sends a new `initialize` without the header.
+A malformed header gets 400.
+A config reload or restart draws a new signing key, so every outstanding ID gets 404 and clients reinitialize.
+
+== A2A traffic
+
+The `a2a` filter extracts A2A metadata from JSON-RPC bodies: method, family, task ID, streaming detection, and version.
+When `task_routing.enabled` is true, the filter captures task and context ownership from backend responses and routes follow-up requests to the backend that owns them.
+Task-owner routing sends `GetTask`, `CancelTask`, `SubscribeToTask`, and the push-notification configuration methods to the task's backend.
+Context-owner routing sends `ListTasks`, `SendMessage`, and `SendStreamingMessage` requests that carry a known `contextId` to the backend that owns the context.
+Task-ID routes take precedence over context-ID routes.
+Task routes live in an in-process `LocalTaskRouteStore` with TTL expiry: non-terminal tasks default to 3600 seconds and terminal tasks to 300 seconds.
+Context routes always use `ttl_seconds`, and a completed task does not evict the context route.
+
+== What the client tracks
+
+A managed pipeline makes the gateway remember part of the exchange, but the client still owns the identifiers it sends back.
+
+[cols="2,3,2",options="header"]
+|===
+| Identifier | What the client does with it | Where it lives
+
+| Response ID
+| Sends it as `previous_response_id` to continue a stored response or resume an approval.
+| Response store, with a durable backend such as PostgreSQL or file-backed SQLite.
+
+| Conversation ID
+| Attaches a turn to a managed Conversation.
+| Conversation store.
+
+| Tool call ID
+| Echoes it in the tool output item it sends on the next turn.
+| The response output and the client's follow-up request.
+
+| Approval request ID
+| Sends it in `mcp_approval_response` with `approve` to resume or deny.
+| A pending approval row in the response store; the resume needs store and rehydrate.
+
+| `Mcp-Session-Id`
+| Sends it on later broker requests in the same session.
+| Issued and validated by the broker; backend mappings live in memory, and a reload or restart invalidates outstanding IDs.
+|===
+
+On a minimal passthrough route, the upstream owns response history and the gateway keeps none of it.
+
+== Scope limit
+
+[WARNING]
+====
+The upstream managed Responses guide calls its pipeline a single-owner loopback lab with no ingress authentication and warns against exposing it as a multi-tenant service without authenticated owner scoping.
+The managed tool execution on this page is that lab-only configuration.
+====
+
+== Next steps
+
+* xref:./conversation-state.adoc[Conversation state] covers how managed Conversations attach turns and items.
+* xref:./streaming-errors.adoc[Streaming, errors, and cancellation] covers tool-argument deltas, streamed failures, and cancellation.
+* xref:./troubleshoot.adoc[Troubleshoot your request path] traces a failed tool call to a log or status code.
+* xref:../configurer/state-tools.adoc[State, tools, and conversations] configures the filters that run these capabilities.
