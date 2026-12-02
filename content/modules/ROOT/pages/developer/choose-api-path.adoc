@@ -1,4 +1,277 @@
 = Choose your API path
-:guide-no-sources:
 
-// STUB
+// Sources:
+// ai:docs/getting-started/choose-client-and-provider.md:3-7
+// ai:docs/getting-started/choose-client-and-provider.md:11-15
+// ai:docs/getting-started/choose-client-and-provider.md:17-29
+// ai:docs/getting-started/choose-client-and-provider.md:39-51
+// ai:docs/getting-started/choose-client-and-provider.md:74-87
+// ai:docs/getting-started/choose-client-and-provider.md:89-96
+// ai:docs/getting-started/choose-client-and-provider.md:98-104
+// ai:docs/conformance/translation-matrix.md:6-7
+// ai:docs/conformance/translation-matrix.md:9-28
+// ai:docs/conformance/translation-matrix.md:30-44
+// ai:docs/conformance/translation-matrix.md:48-75
+// ai:docs/conformance/translation-matrix.md:77-82
+// ai:docs/conformance/translation-matrix.md:105
+// ai:docs/conformance/translation-matrix.md:117-152
+// ai:docs/conformance/translation-matrix.md:295-305
+// ai:docs/conformance/openresponses-translation.md:6-21
+// ai:docs/conformance/README.md:28-32
+// ai:docs/conformance/README.md:256-273
+// ai:docs/conformance/README.md:275-304
+// ai:docs/conformance/README.md:397-413
+// ai:docs/conformance/README.md:436-438
+// ai:docs/anthropic-messages.md:3-12
+// ai:docs/anthropic-messages.md:25-31
+// ai:docs/anthropic-messages.md:343-366
+// ai:docs/features.md:29-41
+// ai:docs/architecture/agentic-protocols.md:9-11
+// ai:docs/features.md:65-71
+// ai:docs/features.md:78-98
+// ai:docs/features.md:100-118
+// ai:docs/developing/release.md:138-142
+// ai:filters/src/register.rs:46,124-147
+// ai:filters/src/lib.rs:8-11
+
+The choice of API path starts from two facts: the protocol your client already speaks, and the API your backend serves.
+Pick the client protocol first, then the upstream and its authentication.
+This page matches the five API shapes the gateway accepts to native forwarding or translation, names the compatibility boundaries that decide between them, and explains how to read the conformance material that qualifies the result.
+
+== The API shapes the gateway accepts
+
+The gateway accepts these API shapes:
+
+* OpenAI Responses
+* OpenAI Chat Completions
+* Anthropic Messages
+* Model Context Protocol (MCP)
+* Agent-to-Agent (A2A)
+
+The first three are model APIs that carry inference requests.
+MCP and A2A are agent protocols that the gateway classifies and routes.
+Their filters classify the protocol and route it on the metadata they promote, rather than translate a model API from one dialect to another.
+
+A listed adapter does not mean every provider operation or model is supported.
+
+[NOTE]
+====
+MCP brokering and MCP tool execution inside managed Responses are different capabilities.
+The first needs only the MCP filter; the second needs the experimental managed Responses stack.
+====
+
+== Native forwarding and translation
+
+A model API shape reaches a backend in one of two modes, and the mode decides who owns the semantics.
+
+Native forwarding passes bytes through without protocol conversion, so the backend owns semantics: a route that matches `/v1` does not implement all `/v1` APIs locally.
+
+Translation converts the request and response between two documented wire shapes.
+Only the documented mapping is implemented, and the finite and server-sent event (SSE) paths need separate evidence and filters.
+Translation covers a bounded subset, not every operation under a provider URL.
+
+The translation matrix grades each mapped feature with one status:
+
+[cols="1,3",options="header"]
+|===
+| Status | Meaning
+
+| `translated` | Converted with no semantic loss.
+| `lossy` | Converted, with something approximated.
+| `rejected` | Refused at the proxy edge with a dialect-shaped error.
+| `gap` | Accepted and then silently ignored or silently wrong; treat it as unsupported until the linked blocker closes.
+|===
+
+`gap` is not a support level, and a cell takes the status of the feature's main path.
+When any accepted input is silently wrong the cell is `gap`, and when any accepted input loses information the cell is `lossy`.
+
+=== Which mode fits which pair
+
+This table pairs a client API with a backend and names the resulting mode and build.
+
+[cols="2,3,1,3",options="header"]
+|===
+| Client API | Backend | Mode | Build and boundary
+
+| Chat Completions
+| OpenAI or compatible Chat backend
+| Native
+| Standard; the backend must serve the requested model and SSE for streaming.
+
+| Messages
+| Native Anthropic or native vLLM
+| Native
+| Standard; a native backend determines operation support.
+
+| Messages
+| Vertex Anthropic
+| Endpoint adaptation
+| The `vertex-anthropic-filter` build, plus the `gcp-adc-filter` build for token acquisition.
+
+| Messages
+| Chat Completions backend
+| Translation
+| Standard; thinking and cache opt-ins are lossy, and there is no count-tokens translation.
+
+| Chat Completions
+| Selected Anthropic Messages provider
+| Translation
+| Standard; an explicit translation permission and a selected-provider secret are required.
+
+| Chat Completions
+| Azure OpenAI, Vertex Gemini, or Bedrock Converse
+| Adaptation or translation
+| Standard for Azure, Gemini, and Bedrock; provider-specific credentials and endpoint data are required.
+
+| Responses
+| Native Responses backend
+| Native
+| Standard; forwarding supplies no local state, validation, or tool execution.
+
+| Responses
+| Gateway-managed Responses or translated Chat
+| Managed, experimental
+| The experimental image or a source build with the managed Responses features.
+
+| Conversations
+| Local gateway store
+| Managed, experimental
+| The experimental image or a source build with a Conversations store.
+
+| MCP
+| MCP servers
+| Broker or route
+| The MCP filter is always compiled; executing MCP tools inside managed Responses is experimental.
+
+| A2A
+| A2A backends
+| Route
+| The A2A filter is always compiled.
+|===
+
+The build and prerequisite columns matter as much as the mode.
+A mode that is compiled into the standard image still needs the right backend, credentials, and model access.
+
+== The compatibility boundaries that decide the choice
+
+=== Streaming
+
+Finite and streamed paths are qualified separately.
+A translation can carry a `translated` row for finite responses and a `gap` row for stream termination, and the matrix records both.
+For example, the Anthropic Messages to Chat Completions surface emits terminal events only from the `[DONE]` branch, so a stream that ends without the sentinel is reported as a successful, truncated response.
+Read the streaming row for the exact surface you intend to use rather than assuming the finite result carries over.
+
+=== Tool calls
+
+Client function tools, tool choice, and parallel tool calls each have their own row per surface.
+Provider-hosted tools such as web search, file search, MCP, and code interpreter are often `rejected` or `lossy`, because the client dialect and the backend expose them differently.
+The managed Responses path can execute MCP tools, but that requires the experimental `openai-mcp-tools` group.
+
+=== State and Conversations
+
+Server-side state continuation through `previous_response_id` and `conversation` has a known gap on the Responses to Chat Completions translation: stored output items outside a fixed set are skipped without an error, so hosted-tool history can be lost.
+On the same surface, an unknown `previous_response_id` returns 400 where OpenAI returns 404.
+Conversations served from a local store are a separate managed capability with its own owner and authentication boundary.
+
+=== Provider prerequisites
+
+Authentication is deployment-owned and separate from the client protocol.
+A native Anthropic or vLLM route accepts the hosted `x-api-key` or a caller bearer, and a native backend determines which operations work.
+A translated route strips the caller's provider credential and injects the backend key.
+The Chat Completions to Anthropic direction needs an explicit translation permission and a projected selected-provider secret.
+Azure, Vertex, and Bedrock add their own resource, project, region, and identity data.
+Authentication does not select the upstream endpoint or grant provider-side permissions.
+
+=== The protocol your client speaks and the backend's API
+
+The client protocol and the backend API are independent decisions.
+On the Anthropic path, the endpoint decides the protocol: a Chat Completions-shaped body on `/v1/messages` is still a create-message request, and an Anthropic-shaped body on another path is not.
+A missing `anthropic-version` header does not change that classification.
+Translation does not make the backend implement the client's protocol; it maps only the fields the adapter knows.
+Anthropic API version `2026-10-21` rejects fields that `2023-06-01` accepts, including `temperature`, `top_p`, and `top_k` at their default values, so an SDK upgrade can change what the backend sees.
+
+== The standard image and the experimental image
+
+Native forwarding and basic routing work on the standard Praxis AI {ai-version} image.
+That image builds the `full` feature set, which currently contains `standard`.
+
+Managed Responses, response stores, Conversations, the agentic loop, and MCP tool execution are experimental and off by default.
+The {ai-experimental-image} image builds `full,openai-all,store-all`, which adds the experimental OpenAI groups and the SQLite and PostgreSQL store backends but no other experimental filters.
+
+A source build can select the same groups, for example:
+
+[source,bash]
+----
+cargo build -p praxis-ai-proxy --features openai-all,store-sqlite
+----
+
+The MCP and A2A protocol filters are outside this split.
+They are registered without a feature flag, so MCP traffic classification, brokering, and A2A task routing work on the standard image.
+What needs the experimental image is the managed Responses stack that executes MCP tools, not the MCP filter that classifies and routes the protocol.
+
+[IMPORTANT]
+====
+The experimental image adds feature groups to the same proxy; it does not by itself qualify an operation.
+Which operations and models work comes from the conformance material for the release.
+====
+
+== How to read the conformance material
+
+The conformance material is a set of generated reports and matrices, not a single support percentage.
+
+=== The translation matrix
+
+The matrix states what Praxis AI serves natively, what it translates between dialects, and what it refuses.
+It covers only the translation surfaces listed in each surface section, so it is not an exhaustive inventory of registered adapters.
+Its cells describe a pipeline that includes the filters named in that section; the same cell can mean something different in a deployment that installs other filters.
+The matrix also has a native surfaces table that records the operations, status, and evidence for OpenAI Conversations, OpenAI Responses, OpenAI Chat Completions, and Anthropic Messages.
+
+=== The OpenAI conformance report
+
+The report is derived output.
+Editing it does not add support, and behavior comes from the Conversations and Responses operation registries, which declare each operation once.
+Report schema version 3 records three independent dimensions:
+
+. `capability_coverage` groups selected operations by handling mode.
+. `owned_contract_conformance` compares owned or declared contracts with the pinned reference.
+. `runtime_verification` records the focused commands and test evidence from the report run.
+
+Do not collapse these into one percentage.
+A route can be covered while its owned schema drifts, and exact operation schemas do not erase a global security mismatch.
+
+The Responses state verification groups are test results, not percentages of the OpenAI contract.
+They use local SQLite storage and controlled test fixtures, so they certify neither every storage backend nor a live vLLM deployment.
+
+The Anthropic Messages spec has a different boundary.
+It has no `oasdiff` structural comparison, capability projection, or runtime suite, and Praxis handles only `/v1/messages` and its subpaths.
+
+=== The OpenResponses translation suite
+
+The OpenResponses suite runs against the `openai_responses_to_chat_completions` translation filter, never against native Responses passthrough.
+It counts only the templates that the translation filter is responsible for.
+At this baseline, 7 of 7 in-scope templates pass, and 10 of 17 templates are out of scope and excluded from the denominator.
+
+=== Checking one release
+
+To check the exact path, state, and streaming behavior for this release, read the translation matrix and conformance report at the pinned {ai-version} source, then confirm the outcome on the xref:../reference/api-paths.adoc[API path compatibility matrix].
+The report records its reference revision, and the matrix names the evidence file for each cell.
+A fixture or a passing template qualifies that fixture or template, not every provider that serves the same dialect.
+
+== Choose in practice
+
+Use this order for the decision.
+
+. Start from the protocol the client already speaks, because changing the client changes the request path for every caller.
+. Check whether the backend serves that protocol natively.
+. If it does, prefer native forwarding and read the native operation limits for the backend.
+. If it does not, look for a translation adapter and read its matrix rows for streaming, tools, state, and the features you use.
+. Check the build: standard image, experimental image, or a source build with the required features.
+. Confirm the provider prerequisites: credentials, endpoint data, model access, and any explicit translation permission.
+. Read the conformance report for the exact operation before relying on a route.
+
+== Next steps
+
+xref:developer/first-request.adoc[Send your first AI request] sends an OpenAI Responses request through the gateway and reads the status, body, and log.
+xref:developer/authenticate.adoc[Authenticate clients and callers] separates caller authentication from the credentials the gateway uses upstream.
+xref:developer/coding-harnesses.adoc[Coding harnesses] runs a coding client through the gateway.
+xref:../reference/api-paths.adoc[API path compatibility matrix] holds the per-path compatibility reference.
