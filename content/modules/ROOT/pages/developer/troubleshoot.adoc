@@ -25,7 +25,7 @@
 // ai:docs/conformance/openai-responses-state-conformance.md:131-137
 // ai:docs/conformance/translation-matrix.md:87
 // ai:docs/conformance/translation-matrix.md:98-105
-// ai:docs/conformance/translation-matrix.md:140-145
+// ai:docs/conformance/translation-matrix.md:136,140-145
 // ai:docs/conformance/translation-matrix.md:174-186
 // ai:docs/conformance/README.md:108-111
 // ai:docs/anthropic-messages.md:186-189
@@ -36,6 +36,7 @@
 // ai:docs/architecture/agentic-protocols.md:51
 // ai:docs/architecture/agentic-protocols.md:184-194
 // ai:docs/architecture/agentic-protocols.md:203-228
+// ai:docs/architecture/agentic-protocols.md:238
 // ai:docs/architecture/agentic-protocols.md:293-295
 // ai:docs/architecture/opentelemetry.md:3-16
 // ai:docs/architecture/opentelemetry.md:18-40
@@ -59,6 +60,7 @@
 A failed AI request can end at the gateway, inside a translation, at a provider, or in a tool call.
 This page starts from what the client received and walks to the check that separates those cases.
 It assumes a running gateway with a route your client can reach.
+Some checks apply only to the experimental build: managed Responses, stores, the agentic loop, and the `token_rate_limit` filter need the `{ai-experimental-image}` image or a source build with the named features.
 xref:./first-request.adoc[Send your first AI request] proves the basic path.
 xref:./streaming-errors.adoc[Streaming, errors, and cancellation] covers stream semantics in depth.
 
@@ -89,7 +91,7 @@ A `200` status does not prove that a stream completed.
 | Check `/api/pipelines`, the backend's model list, and the identifier's lifetime.
 
 | 429
-| A gateway budget or metering decision, or a provider rate limit.
+| A gateway budget or metering decision.
 | Read the body and `Retry-After`, and check whether the upstream counter recorded the request.
 
 | 5xx
@@ -100,12 +102,13 @@ A `200` status does not prove that a stream completed.
 === 400 Bad Request
 
 A 400 usually means the gateway refused a request it would not translate or authorize, before any provider saw it.
+A provider 400 can also reach the client with its status preserved through a translation; the next section separates the two origins.
 Check these causes in order:
 
 * A top-level `model` that occurs more than once is refused with 400 before any routing.
 * `previous_response_id` together with `conversation` returns `400 mutually_exclusive_parameters`.
 * A field the selected translation cannot represent is rejected with 400, including unsupported content block types, non-HTTPS remote images, and embedded URL credentials.
-* A lossy feature the operator did not allow is rejected rather than degraded, and the Anthropic Messages to Chat Completions translator rejects thinking, `context_management`, `cache_control`, and typed server tools by default.
+* A lossy feature the operator did not allow is rejected rather than degraded, and the Anthropic Messages to Chat Completions translator rejects thinking, `context_management`, `cache_control`, and typed server tools.
 * On a policy with `llm:` routes, a JSON object that repeats a key at any depth returns 400 with violation code `llm.duplicate_key`, and the response names neither the key nor any value.
 
 Two history cases do not return 404 in this baseline.
@@ -120,7 +123,7 @@ On a native Anthropic route, Praxis does not reject version-specific fields by v
 
 Both statuses can come from the gateway or from a provider, so establish the origin before you change a key.
 On the gateway side, `basic_auth` returns 401 with `WWW-Authenticate: Basic realm="..."`, and a policy rate-limit denial can use 429, 400, 401, or 503 with its fixed text and details.
-A metering model denial returns 403 with `model not allowed for this user`, and a missing, unresolvable, or conflicting model input returns 403 with its own fixed text.
+A metering model denial returns 403 with `model not allowed for this user`, a missing trusted identity returns 403, and an unresolvable model or conflicting model sources return 403 with their own fixed text.
 A guardrail is another gateway gate, and it fails closed by default.
 
 On the provider side, invalid keys, permissions, quotas, models, or regions produce provider errors, so read the response body before suspecting the proxy.
@@ -147,7 +150,7 @@ A rate limit from the provider comes back as an upstream error, so read the prov
 === 5xx Server Error
 
 A 5xx can be the provider's, the gateway's translation, a store's, or the gateway's own capacity.
-A provider 5xx reached an upstream, and `praxis_errors_total\{type\}` labels the cause as `upstream_unavailable`, `upstream_protocol`, or `timeout`.
+A provider 5xx reached an upstream and is recorded by the upstream counter; `praxis_errors_total\{type\}` labels transport failures such as `upstream_unavailable`, `upstream_protocol`, and `timeout`.
 An untranslatable upstream success returns 500 before response headers, and after headers are sent the proxy aborts the body, so the client may see a connection error or an incomplete HTTP 200.
 In the agentic loop, an initial budget overflow returns 413 and a buffered provider overflow returns 502.
 A guardrail rewrite failure returns 502, and an unmappable tool-result modification fails closed with `502 guardrail_error`.
@@ -172,7 +175,7 @@ A response with `upstream` set to `-` and no endpoint series came from the gatew
 A gateway denial uses a fixed gateway body.
 A policy rate-limit denial sends fixed text per code and only `limit`, `remaining`, `retry_after_seconds`, and `window_seconds`, and it never sends the plugin's reason.
 A metering denial sends one of its stable bodies, such as `token budget exhausted` or `model not allowed for this user`.
-A local Conversations or Responses store error is an OpenAI JSON envelope with `message`, `type`, `code`, and `param`, and the last two may be null.
+A local Conversations error is an OpenAI JSON envelope with `message`, `type`, `code`, and `param`, and the last two may be null.
 
 An upstream error carries the provider's error content.
 On a passthrough route, the upstream produces the error and the gateway forwards it unchanged.
