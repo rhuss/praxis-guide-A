@@ -1,4 +1,188 @@
 = Streaming, errors, and cancellation
-:guide-no-sources:
 
-// STUB
+// Sources:
+// ai:docs/filters/apis/openai_chat_completions_streaming_selector.md:6,10
+// ai:docs/filters/apis/openai_stream_events.md:6,10,20-23
+// ai:docs/conformance/specs/openai-openapi.yaml:2560-2593
+// ai:docs/conformance/specs/openai-openapi.yaml:3012-3020
+// ai:docs/conformance/specs/openai-openapi.yaml:22578-22604
+// ai:docs/getting-started/build-from-source.md:170-173
+// ai:docs/guides/anthropic.md:63-65
+// ai:docs/developing/anthropic-messages-replay-test-plan.md:202-205
+// ai:docs/anthropic-messages.md:109-125
+// ai:docs/anthropic-messages.md:587-594
+// ai:docs/guides/managed-responses.md:145-149
+// ai:docs/operations/README.md:57-60
+// ai:docs/conformance/translation-matrix.md:62-63
+// ai:docs/conformance/translation-matrix.md:101-102
+// ai:docs/conformance/translation-matrix.md:139-140
+// ai:docs/conformance/translation-matrix.md:174-175
+// ai:docs/conformance/translation-matrix.yaml:116-120
+// ai:docs/conformance/translation-matrix.yaml:300-314
+// ai:docs/conformance/openresponses-translation.md:6-21
+// ai:docs/conformance/README.md:128-140
+// ai:docs/filters/control/external_metering.md:18-20
+// ai:docs/architecture/response-store.md:167-190
+// ai:docs/filters/agents/openai_conversations.md:14
+// ai:docs/features.md:80-83
+// praxis:docs/filters/http/observability/request_id.md:6-12
+// praxis:docs/features.md:175-176
+// praxis:docs/architecture/hyper-backend.md:136-145
+// praxis:docs/architecture/http-correctness.md:70-75
+// praxis:docs/filters/http/traffic_management/load_balancer.md:61,64,69-72,74,79
+// praxis:docs/operating/observability.md:212-214
+// praxis:docs/operating/capacity-planning.md:38-41
+// praxis:docs/operating/security-hardening.md:190-193
+
+A streamed request raises three questions that a finite request does not: what the client receives as it arrives, how the stream ends, and what a failure leaves behind.
+This page answers them for OpenAI Responses, OpenAI Chat Completions, and Anthropic Messages, from the client's side of the gateway.
+xref:./choose-api-path.adoc[Choose your API path] decides whether a client reaches a native backend or a translated one.
+xref:./first-request.adoc[Send your first AI request] gets a finite request through before you add streaming.
+
+== Turn streaming on
+
+Streaming starts with `stream: true` in the request body.
+For Chat Completions, the gateway reads the effective `stream` bit to select the streaming response transport and leaves the body unchanged.
+Invalid or non-Chat JSON stays on the buffered path.
+For Anthropic Messages, add `"stream": true` and read the response with `curl -N`.
+For Responses, add `"stream": true` and read the event stream.
+
+The response media type is `text/event-stream`.
+A Responses frame carries an `event:` line and a `data:` line; a Chat Completions frame carries a `data:` line.
+Read frames as they arrive with a streaming SDK parser, rather than buffering the body as one JSON object.
+
+== Event shapes by client API
+
+=== OpenAI Responses
+
+A Responses stream carries a lifecycle, not only text.
+It opens with `response.created` and `response.in_progress`, announces the output item with `response.output_item.added` and `response.content_part.added`, and delivers text through `response.output_text.delta`.
+The text closes with `response.output_text.done`, `response.content_part.done`, and `response.output_item.done`.
+The lifecycle ends with `response.completed`, whose `response` member is the complete Responses object, including the output and usage.
+
+[source,text]
+----
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","delta":"Hi","sequence_number":4}
+
+event: response.completed
+data: {"type":"response.completed","response":{"id":"resp_...","status":"completed"},"sequence_number":13}
+----
+
+Tool arguments stream separately as `response.function_call_arguments.delta` events, with the argument text in `delta`.
+A gateway stream built by `openai_stream_events` caps each function-call argument string at `max_tool_call_argument_bytes` (default 1 MiB) and the aggregate accumulated output at `max_accumulated_bytes` (default 64 MiB).
+The filter fails the stream closed when the aggregate bound is crossed.
+
+=== OpenAI Chat Completions
+
+A Chat Completions stream carries `data:` lines, each a JSON `chat.completion.chunk` object, and no `event:` line.
+Text arrives in `choices[].delta`, and the last chunk has an empty `delta` and a `finish_reason`.
+The final line is the literal `data: [DONE]`, which is not a JSON chunk and has no event field.
+
+[source,text]
+----
+data: {"id":"chatcmpl-123","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"content":"Hello"},"finish_reason":null}]}
+
+data: {"id":"chatcmpl-123","object":"chat.completion.chunk","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}
+
+data: [DONE]
+----
+
+`[DONE]` is literal text, so a parser that expects JSON on every line stops one line early or fails on the last frame.
+
+=== Anthropic Messages
+
+A Messages stream opens with `message_start`, delivers text and tool input through `content_block_delta` events, carries usage deltas, and closes with `message_stop`.
+On a native route the backend produces these events.
+On the translated route, the gateway builds them from the Chat Completions stream.
+`message_stop` is the terminal event, and a complete one lets the gateway finish the response even when the backend keeps its HTTP body open.
+
+Anthropic also defines a `ping` keep-alive, but the Messages to Chat Completions translation never emits it.
+A client that relies on `ping` to detect a live stream sees nothing on that translation.
+
+== How a stream ends
+
+On a native route the backend's terminal event is the client's terminal event: `[DONE]` for Chat Completions, `response.completed` for Responses, and `message_stop` for Messages.
+
+A translated route does not promise the same shape or the same terminal event.
+The conformance matrix grades finite responses and stream termination as separate rows, and it records a gap where a translation does not preserve the terminal event.
+The Anthropic Messages to Chat Completions translation emits terminal events only from the `[DONE]` branch.
+When the upstream stream ends without the sentinel, the translation sends no `message_delta` and no `message_stop`, and it reports a truncated response as success.
+That row is a `gap`, not a support level.
+
+The Responses to Chat Completions translation has separate evidence.
+The OpenResponses suite runs against that translation filter, never against native Responses passthrough, and the `streaming-response` template is one of the seven in-scope templates that pass.
+That result qualifies the template and its fixture, not every provider that serves the same dialect.
+On a mid-stream failure, the same translation surfaces `response.failed` and empties `output`, instead of the native top-level `error` event.
+
+A `200` status does not prove that a stream completed.
+Read the terminal event, or the terminal failure, before treating the output as complete.
+
+A gateway route that composes Responses streams with `openai_stream_events` also bounds the stream.
+The filter sets `timeout_secs` as an absolute deadline from the first SSE chunk, with a default of 300 seconds.
+Before the first chunk, the cluster `read_timeout_ms` applies.
+The parser enforces that deadline when chunks or end-of-stream arrive.
+
+== Errors
+
+=== An error before the stream
+
+A rejection that arrives before the first event carries an HTTP status and a JSON body.
+On the Anthropic translation, a pre-stream upstream `4xx` or `5xx` becomes an Anthropic error envelope that keeps the upstream status and request ID.
+A local Conversations operation answers with the OpenAI JSON error envelope, which includes `message`, `type`, `code`, and `param`; the latter two may be null.
+The fatal proxy error formatter is a separate response path.
+
+A gateway denial and a provider error share status codes but not an origin.
+The metering model-policy preflight runs before provider dispatch.
+An over-budget request is rejected with `429` and the body `token budget exhausted`, and a disallowed model with `403` and the body `model not allowed for this user`.
+A provider error means the request reached the backend and the backend answered.
+A `401` or `403` can come from either side, so separate gateway authentication, inference credentials, tool credentials, and provider permissions before you change a key.
+
+=== An error during the stream
+
+An error can arrive after the `200` and the response headers, inside an event frame.
+For Chat Completions, a failure after streaming starts may put a JSON object with an `error` field in a `data:` frame instead of a completion chunk.
+An interrupted Chat Completions stream may end without `[DONE]`, and the streaming schema does not describe error frames.
+
+What a translator does with that frame is part of its conformance record.
+The Anthropic Messages to Chat Completions translation discards a `data: {"error":{...}}` chunk that arrives after a `200`, because the chunk parses as JSON but matches neither `choices` nor `usage`.
+The client sees a short, clean completion for a failed generation; only non-JSON and non-object data fails the stream.
+If an upstream success cannot be translated after the headers are sent, the proxy aborts the body, and the client may see a connection error or an incomplete HTTP `200`.
+
+Treat a stream that ends without a terminal event as incomplete, even when every frame before it parsed.
+
+== Cancellation
+
+A client disconnect ends the request context, and the gateway's active-request accounting fires when a client aborts mid-body or an HTTP/2 stream is reset.
+For a managed Responses stream, a dropped foreground connection may interrupt the original upstream request, and nothing keeps generation running or guarantees a replayable log.
+The client keeps the frames it already received; without a terminal event that output is incomplete, not a shorter complete answer.
+
+The gateway does not write some state.
+A managed Conversation does not append a turn for an incomplete or failed stream.
+A stored response with no terminal event never appears as complete, and `GET /v1/responses/<id>?stream=true` for it returns a `400 invalid_request_error` instead of a partial or fabricated stream.
+Conversations, response stores, and Responses are experimental and off by default, so these consequences apply only where those features are built and configured.
+
+== Safe retries
+
+Retry a streamed request only before you have consumed any output.
+Praxis applies that rule to its own upstream attempts: it replays a failed attempt only when the request body is still in the bounded replay buffer, no response byte has reached the client, and the retry policy allows it.
+Praxis never retries a truncated replay buffer.
+Once the client has received part of a stream, do not retry silently; a retry starts a new request, not a continuation.
+
+Use a request ID and backoff.
+The `request_id` filter generates or propagates a correlation ID, `X-Request-ID` by default, and echoes it in the response, so you can tie a retry to the original request in the logs.
+Back off between attempts, and read `Retry-After` when a rejection carries it.
+The gateway sets `Retry-After` on a `503` from file-descriptor pressure and on connection-limit rejections.
+The Conversations contract includes an optional integer `Retry-After` with a minimum of 1 on `429`.
+
+The gateway's cluster and route retry policy is a separate mechanism.
+`retry_policy` sets `max_retries`, retriable status codes and conditions (`connect_failure`, `reset`, `refused_stream`, `status5xx`), per-try and overall deadlines, and exponential backoff between `base_interval_ms` and `max_interval_ms`.
+When `retry_policy` is unset, the proxy keeps the legacy connect-failure behavior: 3 attempts, idempotent methods, and a 64 KiB body, with endpoint reselection only for a configured policy.
+A `POST` is non-idempotent and needs `allow_non_idempotent` before the gateway retries it.
+That policy governs the gateway's attempts to a backend; it does not decide whether your client should repeat a request after a partial stream.
+
+== Next steps
+
+* xref:./choose-api-path.adoc[Choose your API path] matches the client protocol and backend to a native or translated mode.
+* xref:./first-request.adoc[Send your first AI request] proves the non-streaming path before you add `stream: true`.
+* xref:./troubleshoot.adoc[Troubleshoot your request path] traces a failed or truncated stream to the matching log or metric.
