@@ -155,6 +155,11 @@ rules:
       - 'CEL'
       - 'OPA'
       - 'xref:\./policy-model\.adoc'
+  - glob: content/modules/ROOT/pages/configurer/policy-identity.adoc
+    require:
+      - 'RFC 8693'
+      - 'delegation'
+      - 'xref:\.\./developer/authenticate\.adoc'
   - glob: content/modules/ROOT/pages/**/*.adoc
     forbid:
       - '\bdocker\s+(run|pull|network|rm|exec)\b'
