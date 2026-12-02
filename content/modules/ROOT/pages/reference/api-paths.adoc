@@ -93,7 +93,7 @@ A cell takes the status of the feature's main path; `gap` wins when any accepted
 
 | OpenAI Responses
 | Native forwarding, plus translation to Chat Completions.
-| Native forwarding is `passthrough`; the managed agentic pipeline composes Responses SSE across rounds, and translation is `translated`, with a mid-stream upstream failure `lossy`.
+| Native forwarding passes the stream through unchanged; the managed agentic pipeline composes Responses SSE across rounds, and translation is `translated`, with a mid-stream upstream failure `lossy`.
 | Managed agentic loop dispatches MCP, web search, and file search locally; translation client function tools and tool choice `translated` and provider-hosted tools `lossy`.
 | Managed pipeline only: `store` defaults to true, and `previous_response_id` and `conversation` rehydrate from the Praxis store; translation `gap`.
 | Standard for forwarding; `{ai-experimental-image}` for managed state, local tool dispatch, and translation.
@@ -108,7 +108,7 @@ A cell takes the status of the feature's main path; `gap` wins when any accepted
 | Anthropic Messages
 | Native passthrough, plus translation to Chat Completions.
 | Native `passthrough`; translation `lossy`, with stream termination and mid-stream failure `gap`.
-| Native `passthrough`; translation: client function tools `translated` and provider-hosted tools `rejected`; the MCP connector is refused for a cluster tagged non-`anthropic` and forwarded for an untagged or `anthropic` cluster (`ai:docs/anthropic-messages.md:88-95`), and the Chat Completions translation always refuses it (`ai:docs/anthropic-messages.md:564-568`).
+| Native `passthrough`; translation: client function tools `translated` and provider-hosted tools `rejected`; the MCP connector is refused for a cluster tagged non-`anthropic` and forwarded for an untagged or `anthropic` cluster (`ai:docs/anthropic-messages.md:88-95`), and the Chat Completions translation refuses it unless `anthropic_mcp_connector` resolved it earlier (`ai:docs/anthropic-messages.md:564-568`).
 | `n/a`; the client API has no such concept.
 | Standard.
 
