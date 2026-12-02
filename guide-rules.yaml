@@ -213,6 +213,13 @@ rules:
     require:
       - 'stream'
       - 'xref:\./health-observability\.adoc'
+  - glob: content/modules/ROOT/pages/admin/persistence.adoc
+    require:
+      - '\{ai-experimental-image\}'
+      - '\[WARNING\]'
+      - 'lab'
+    forbid:
+      - 'production-ready'
   - glob: content/modules/ROOT/pages/**/*.adoc
     forbid:
       - '\bdocker\s+(run|pull|network|rm|exec)\b'

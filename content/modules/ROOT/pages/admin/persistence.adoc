@@ -1,4 +1,333 @@
 = Persistence, retention, and recovery
-:guide-no-sources:
 
-// STUB
+// Sources:
+// ai:docs/architecture/response-store.md:3-4
+// ai:docs/architecture/response-store.md:32-36
+// ai:docs/architecture/response-store.md:61-64
+// ai:docs/architecture/response-store.md:66-91
+// ai:docs/architecture/response-store.md:95-111
+// ai:docs/architecture/response-store.md:117-139
+// ai:docs/architecture/response-store.md:155-190
+// ai:docs/architecture/response-store.md:211-212
+// ai:docs/architecture/response-store.md:216-229
+// ai:docs/architecture/response-store.md:231-247
+// ai:docs/architecture/response-store.md:249-253
+// ai:docs/architecture/response-store.md:299-313
+// ai:docs/architecture/response-store.md:315-332
+// ai:docs/architecture/response-store.md:334-342
+// ai:docs/architecture/response-store.md:352-366
+// ai:docs/architecture/response-store.md:368-390
+// ai:docs/architecture/response-store.md:392-416
+// ai:docs/architecture/responses-retained-payload.md:74
+// ai:docs/architecture/responses-retained-payload.md:107-111
+// ai:docs/architecture/responses-retained-payload.md:233-239
+// ai:docs/operations/store/schema-migration.md:3-12
+// ai:docs/operations/store/schema-migration.md:14-27
+// ai:docs/operations/store/schema-migration.md:29-36
+// ai:docs/operations/capacity-planning.md:54-58
+// ai:docs/guides/managed-responses.md:39-42
+// ai:docs/features.md:80-89
+// ai:docs/features.md:100-118
+// ai:docs/filters/agents/openai_responses_store.md:16-34
+// ai:apis/src/openai/responses/store/filter.rs:1107-1124
+// ai:apis/src/openai/responses/store/filter.rs:1331-1338
+// ai:apis/src/openai/responses/store/filter.rs:1649-1652
+// praxis-ai-core:docs/operating/health-checking.md:252-260
+
+The response store gives OpenAI Responses API responses durable persistence in PostgreSQL or a file-backed SQLite database, so retrieval, deletion, and input-item pagination survive proxy restarts (`ai:docs/architecture/response-store.md:3-4`).
+Conversation item rows live in the same store family, and the store also keeps the owner-scoped SSE replay event log (`ai:docs/architecture/response-store.md:249-253`, `ai:docs/architecture/response-store.md:155-190`).
+The filter persists the record before the client sees the completed response, so a following delete cannot arrive before the upsert completes (`ai:docs/architecture/response-store.md:211-212`).
+This page covers the backend and storage location, ownership, retention, backup, schema upgrade, recovery, and the failures that cost state.
+The descriptor cost of the store pools is on xref:./capacity.adoc[Capacity planning and scaling], and who owns Responses state is on xref:architecture/state-and-agents.adoc[State and agent traffic].
+
+Responses, Conversations, and their stores are experimental and absent from the default `praxis-ai-proxy` build (`ai:docs/features.md:80-83`).
+The standard container image builds `full` without them, while the `{ai-experimental-image}` image builds `full,openai-all,store-all` (`ai:docs/architecture/response-store.md:66-69`).
+Managed persistence needs the `{ai-experimental-image}` image or a source build that selects `openai-all` plus a store backend such as `store-sqlite`, `store-postgres`, or `store-all` (`ai:docs/features.md:100-118`).
+A configuration that selects a backend absent from the binary is rejected while the pipeline is constructed, before the proxy serves traffic (`ai:docs/architecture/response-store.md:61-64`).
+
+[WARNING]
+====
+The upstream managed Responses guide calls its pipeline a single-owner loopback lab with no ingress authentication and warns against exposing it as a multi-tenant service without authenticated owner scoping (`ai:docs/guides/managed-responses.md:39-42`).
+This page describes that lab-only configuration and makes no claim beyond it.
+====
+
+== Choose a backend and a storage location
+
+PostgreSQL is connection-pooled through `sqlx::PgPool`, stores payloads in `BYTEA` columns, and supports an upsert that keeps response IDs globally unique without allowing ownership changes (`ai:docs/architecture/response-store.md:231-235`).
+File-backed SQLite enables write-ahead logging (WAL), while in-memory SQLite uses a single-connection pool and is a transient database (`ai:docs/architecture/response-store.md:216-222`).
+A file-backed database must use local storage that supports WAL shared memory, not a network filesystem (`ai:docs/architecture/response-store.md:222-225`).
+
+[cols="2,2,3",options="header"]
+|===
+| Backend | Survives a proxy restart | What to know
+
+| PostgreSQL
+| Yes
+| Connection-pooled with configurable TLS modes and optional client-certificate authentication.
+
+| File-backed SQLite
+| Yes
+| Uses WAL; keep the file on local storage that supports WAL shared memory.
+
+| In-memory SQLite
+| No
+| A single-connection transient database; a replacement pool is a different database.
+|===
+
+A durable backend is what makes retrieval, deletion, and pagination survive a restart (`ai:docs/architecture/response-store.md:3-4`).
+Responses and Conversations share one pool when their effective backend configuration matches, and both must select the same conversations table (`ai:docs/architecture/response-store.md:32-36`).
+When `pool` is omitted, sqlx defaults apply: `max_connections = 10`, `idle_timeout = 600s`, and `acquire_timeout = 30s` (`ai:docs/filters/agents/openai_responses_store.md:28`).
+Every pooled connection holds at least one descriptor, which xref:./capacity.adoc[Capacity planning and scaling] budgets (`ai:docs/operations/capacity-planning.md:54-58`).
+Optional payload compression stores JSON columns compressed, and reads auto-detect the format, so existing uncompressed records stay readable (`ai:docs/filters/agents/openai_responses_store.md:29`).
+
+The store examples use a relative `database_url` such as `sqlite://responses.db?mode=rwc`, which resolves against the working directory (`ai:docs/architecture/response-store.md:77-79`).
+In the container image the working directory is the root-owned `/etc/praxis`, so point `database_url` at a writable state directory instead (`ai:docs/architecture/response-store.md:79-81`).
+Mount a volume there to keep the database across container restarts (`ai:docs/architecture/response-store.md:81-82`).
+
+By default, the PostgreSQL address checks reject DNS hostnames, localhost, loopback, private, link-local, and unspecified addresses (`ai:docs/architecture/response-store.md:243-247`).
+`allow_private_database_url` opts in for development, but cloud metadata, unspecified, and multicast addresses stay blocked (`ai:docs/architecture/response-store.md:243-247`, `ai:docs/filters/agents/openai_responses_store.md:27`).
+
+=== Store the database on durable storage
+
+Use these steps to put the store on storage that survives a restart.
+The example uses SQLite for a local lab; a PostgreSQL deployment uses the same fields with `backend: postgres`.
+
+. Use the `{ai-experimental-image}` image or a source build with a store backend (`ai:docs/features.md:115-118`).
+. Set `database_url` in the store filter to a writable state directory, and mount a volume there in a container (`ai:docs/architecture/response-store.md:77-82`).
++
+[source,yaml]
+----
+- filter: openai_responses_store
+  backend: sqlite
+  database_url: "sqlite:///var/lib/praxis/responses.db?mode=rwc"
+  responses_table: openai_responses
+  conversations_table: openai_conversations
+----
++
+The tables are required filter fields, and `database_url` is a secret (`ai:docs/filters/agents/openai_responses_store.md:18-21`).
+. Validate the configuration.
++
+Check: the configuration validates and the command exits zero.
++
+[source,bash,subs="attributes+"]
+----
+podman run --rm --platform linux/amd64 \
+  -v "$PWD/persistence.yaml:/etc/praxis/persistence.yaml:ro" \
+  ghcr.io/praxis-proxy/ai:{ai-experimental-image} \
+  --validate -c /etc/praxis/persistence.yaml
+----
+// expect: exit 0
+. Start the gateway and wait for readiness.
++
+Check: readiness reports ok.
++
+[source,bash]
+----
+podman exec praxis-ai wget -qO- http://127.0.0.1:9901/ready
+----
+// expect: contains '"status":"ok"'
++
+Startup provisioning creates and validates the table set before the service becomes ready (`ai:docs/operations/store/schema-migration.md:20-23`).
+Without active health checks, `/ready` returns `{"status":"ok"}` (`praxis-ai-core:docs/operating/health-checking.md:252-260`).
+. Store one response, keep its `id`, restart the container, and retrieve it.
++
+Check: the same response is still retrievable after the restart.
++
+[source,bash]
+----
+podman restart praxis-ai
+curl --fail-with-body http://127.0.0.1:8080/v1/responses/<response-id>
+----
+// expect: contains '"id"'
++
+The record survives because a file-backed database on the mounted volume is durable across restarts (`ai:docs/architecture/response-store.md:3-4`, `ai:docs/architecture/response-store.md:77-82`).
+A record in an in-memory SQLite database does not survive (`ai:docs/architecture/response-store.md:216-222`).
+
+== Ownership boundaries
+
+Every read, write, and delete is scoped by the complete trusted owner identity: `tenant_id`, `owner_issuer`, and `owner_subject` (`ai:docs/architecture/response-store.md:334-342`).
+Resource IDs are globally unique, and an owner-preserving conflict predicate rejects reuse of an existing ID under another owner (`ai:docs/architecture/response-store.md:336-342`).
+A lookup for a mismatched owner returns nothing, so another owner's record appears absent (`ai:docs/architecture/response-store.md:340-342`).
+Single-tenant deployments use a `"default"` tenant sentinel and keep issuer and subject isolation (`ai:docs/architecture/response-store.md:341-342`).
+A restored database keeps its stored owner triples, so a request must resolve to the same owner to see the records (`ai:docs/architecture/response-store.md:334-342`).
+
+== Retention
+
+Retention is optional.
+Store filters accept `ttl`, `sweep_interval`, and `sweep_batch_size`, and omitting `ttl` disables the reaper (`ai:docs/architecture/response-store.md:352-361`).
+`ttl` uses humantime durations such as `7d`, `24h`, or `30m`; `sweep_interval` defaults to one hour and `sweep_batch_size` to 1000 records (`ai:docs/architecture/response-store.md:357-361`).
+TTL is measured from record creation time, not last access, so activity does not extend retention (`ai:docs/architecture/response-store.md:363-366`).
+TTL is not a storage-capacity guarantee (`ai:docs/architecture/response-store.md:365-366`).
+The retained-payload budget bounds a request's charged payload, and its caps apply to charged payload, not the whole database (`ai:docs/architecture/responses-retained-payload.md:74`, `ai:docs/architecture/responses-retained-payload.md:107-111`).
+
+One reaper coordinator per server process runs one reaper task per distinct TTL-enabled store backend, and the sources document no external cron job (`ai:docs/architecture/response-store.md:368-374`).
+The reaper sweeps all record types from its backend's tables in bounded batches and does not cascade (`ai:docs/architecture/response-store.md:373-390`).
+A parent row can be swept while a child inside the TTL window survives, and the orphaned child persists until its own `created_at` passes the cutoff (`ai:docs/architecture/response-store.md:383-390`).
+`delete_response` cascades to the dependent approval and event rows, while `delete_conversation` deletes only the conversation row and keeps the item rows (`ai:docs/architecture/response-store.md:392-396`).
+Within one database, no two stores may assign different policies to the same physical table, and such a configuration is rejected before serving starts (`ai:docs/architecture/response-store.md:398-410`).
+
+=== Configure retention
+
+. Add the retention fields to the store filter.
++
+[source,yaml]
+----
+- filter: openai_responses_store
+  backend: sqlite
+  database_url: "sqlite:///var/lib/praxis/responses.db?mode=rwc"
+  responses_table: openai_responses
+  conversations_table: openai_conversations
+  ttl: 7d
+  sweep_interval: 1h
+  sweep_batch_size: 1000
+----
+. Validate the configuration with the same `--validate` command as above.
++
+Check: the configuration validates and the command exits zero.
++
+[source,bash,subs="attributes+"]
+----
+podman run --rm --platform linux/amd64 \
+  -v "$PWD/persistence.yaml:/etc/praxis/persistence.yaml:ro" \
+  ghcr.io/praxis-proxy/ai:{ai-experimental-image} \
+  --validate -c /etc/praxis/persistence.yaml
+----
+// expect: exit 0
++
+Policy changes take effect when the pipeline reloads (`ai:docs/architecture/response-store.md:375-377`).
+
+== Back up the store
+
+What must be backed up is the database that holds the store's responses, conversations, conversation items, event log, and approvals (`ai:docs/architecture/response-store.md:373-375`).
+The schema migration procedure requires a backup of the old database if its contents may still be needed for audit or manual recovery (`ai:docs/operations/store/schema-migration.md:15-16`).
+A conversation-table upgrade requires a backup of the tables after traffic stops (`ai:docs/architecture/response-store.md:304-307`).
+For SQLite, back up with SQLite's backup facilities, because copying an active database file alone can miss committed changes still in its WAL (`ai:docs/architecture/response-store.md:224-226`).
+Long-lived readers can delay checkpoints and grow the WAL, so monitor disk usage and transaction duration (`ai:docs/architecture/response-store.md:226-228`).
+The pinned sources document no PostgreSQL backup command or schedule, so this page gives none; back up the database before an upgrade (`ai:docs/operations/store/schema-migration.md:15-16`).
+
+[CAUTION]
+====
+Copying an active SQLite database file alone can miss committed changes still in its WAL.
+Back up with SQLite's backup facilities instead (`ai:docs/architecture/response-store.md:224-226`).
+====
+
+== Restore and upgrade the schema
+
+Current releases require schema version 5 and refuse to start against an older store (`ai:docs/operations/store/schema-migration.md:3-4`).
+Upgrades are recreate-only: Praxis does not migrate a store in place, and it fails closed rather than stamping a newer version on an old schema (`ai:docs/operations/store/schema-migration.md:4-5`).
+Version 5 adds the owner-scoped SSE replay event-log table to the version 4 layout, which followed v0.4.1's version 3 and changed the conversation-item layout, so older tables cannot be reused (`ai:docs/operations/store/schema-migration.md:7-10`).
+Response and conversation state is disposable by design (`ai:docs/operations/store/schema-migration.md:12`).
+The documented restore is a fresh database, not an in-place migration (`ai:docs/operations/store/schema-migration.md:12-23`).
+
+. Stop every proxy instance that uses the store.
+. Back up the old database if its contents may still be needed for audit or manual recovery.
+. Provision an empty, dedicated PostgreSQL database or a new SQLite database file.
++
+If the existing database is dedicated to Praxis AI, you may instead drop and recreate it after the backup is verified.
+. Update `database_url` if the replacement uses a new location.
+. Start the proxy.
++
+Check: the service becomes ready, which means startup provisioning created and validated the complete schema-v5 table set, including the replay event-log table.
++
+[source,bash]
+----
+podman exec praxis-ai wget -qO- http://127.0.0.1:9901/ready
+----
+// expect: contains '"status":"ok"'
+
+[NOTE]
+====
+Do not edit only the schema-version row to make a newer binary accept an older schema, and do not reuse v0.4.1 tables (`ai:docs/operations/store/schema-migration.md:25-27`).
+The policy is the same for a standalone `openai_responses_store`, a standalone `openai_conversations`, and a deployment where both share one backend (`ai:docs/operations/store/schema-migration.md:29-32`).
+If a PostgreSQL database also holds unrelated data, create a new database for Praxis AI instead of dropping the shared one (`ai:docs/operations/store/schema-migration.md:31-32`).
+The legacy item-position repair is not an upgrade path to schema v5 (`ai:docs/operations/store/schema-migration.md:34-36`).
+====
+
+== Recover conversations and roll back
+
+A mixed-version rolling upgrade against the same conversation tables is not supported (`ai:docs/architecture/response-store.md:299-303`).
+An older writer can rebuild `messages` from item rows and erase the preserved legacy prefix, and an older reader cannot replay the new representation (`ai:docs/architecture/response-store.md:301-304`).
+Before upgrading, stop conversation traffic, drain in-flight requests and all old writers, and back up the tables (`ai:docs/architecture/response-store.md:304-307`).
+Replace every instance sharing those tables before resuming traffic, and give old and new binaries separate tables if they must run at the same time (`ai:docs/architecture/response-store.md:306-307`).
+Before rolling back to a binary that reads only the cache, stop conversation traffic and drain all new writers (`ai:docs/architecture/response-store.md:309-311`).
+Rebuild each affected cache from its legacy prefix and ordered item rows using a backup and the deployment's migration procedure, then replace every instance before resuming traffic (`ai:docs/architecture/response-store.md:311-313`).
+An old binary must not serve continuations against invalidated caches (`ai:docs/architecture/response-store.md:312-313`).
+
+A cache-only row with unsupported JSON objects or scalar values rejects appends with a serialization error, and the failed transaction keeps the original cache and item positions (`ai:docs/architecture/response-store.md:317-320`).
+To recover, stop traffic for the affected conversation, back up its row and items, and confirm the intended complete legacy history from trustworthy evidence (`ai:docs/architecture/response-store.md:322-324`).
+For a cache-only row, call the store's owner-scoped `compare_and_swap_conversation_messages` with the exact observed invalid value and the verified replacement array (`ai:docs/architecture/response-store.md:324-326`).
+A stale expected value or a different owner returns false, so reread and investigate instead of forcing the write (`ai:docs/architecture/response-store.md:326-328`).
+If history cannot be recovered, leave the conversation rejected rather than lose data silently (`ai:docs/architecture/response-store.md:328-329`).
+The repair must not overwrite the protected `legacy_messages` prefix, and you confirm complete history and a successful append before resuming traffic (`ai:docs/architecture/response-store.md:329-331`).
+The repair is an integration or operator procedure with no public HTTP endpoint (`ai:docs/architecture/response-store.md:331-332`).
+
+== Which failures lose state
+
+A failure loses state when the durable copy is never written or is removed.
+It is an availability failure when the gateway cannot reach or serve an intact copy.
+
+[cols="2,2,2",options="header"]
+|===
+| Failure | Client effect | State outcome
+
+| Store provisioning fails at startup
+| The process does not start
+| Availability only; the process stops before serving traffic (`ai:docs/architecture/response-store.md:95-107`)
+
+| Store provisioning fails during a reload
+| The candidate generation is rejected
+| Availability only; the active generation keeps serving (`ai:docs/architecture/response-store.md:107-109`)
+
+| A request that needs the store reaches an unprovisioned registry
+| HTTP 500
+| Availability only; the request is rejected before inference (`ai:docs/architecture/response-store.md:130-133`, `ai:apis/src/openai/responses/store/filter.rs:1107-1109`)
+
+| A store lookup fails
+| HTTP 500, not 404
+| Availability only; the gateway distinguishes an unavailable store from a missing record (`ai:apis/src/openai/responses/store/filter.rs:1331-1338`)
+
+| In-memory SQLite across a restart, or a file-backed SQLite database that is not on a mounted volume
+| Old IDs no longer resolve
+| State loss; the database is transient or was not persisted (`ai:docs/architecture/response-store.md:216-229`, `ai:docs/architecture/response-store.md:79-82`)
+
+| A reload expands an in-memory SQLite store into a combined topology
+| A restart is required
+| State loss; the replacement pool is a different transient database (`ai:docs/architecture/response-store.md:89-91`)
+
+| TTL expiry
+| Old IDs no longer resolve
+| State loss by policy (`ai:docs/architecture/response-store.md:363-366`)
+
+| A recreate-only schema upgrade or a new `database_url`
+| Old IDs no longer resolve
+| State loss by design; the old database is not migrated in place (`ai:docs/operations/store/schema-migration.md:3-12`)
+
+| A stream exceeds `max_event_count` or `max_event_bytes`
+| The live stream and plain JSON record are unaffected; a replay returns 400
+| Partial loss; the replay log is incomplete but the record is stored (`ai:docs/architecture/response-store.md:183-190`)
+
+| The foreground stream drops
+| Generation and replay are not guaranteed
+| Partial loss; nothing keeps generation running or guarantees a replayable log (`ai:docs/architecture/response-store.md:167-174`)
+
+| The retained-payload budget is exhausted during buffered inference
+| HTTP 502
+| No successful final response is persisted (`ai:docs/architecture/responses-retained-payload.md:233-239`)
+
+| A request resolves to a different owner
+| HTTP 404
+| Not loss for an existing record; a mismatched owner sees it as absent (`ai:docs/architecture/response-store.md:340-342`, `ai:apis/src/openai/responses/store/filter.rs:1331-1335`)
+|===
+
+A request that is not a POST in Responses format with the store enabled is not persisted (`ai:docs/architecture/response-store.md:117-122`).
+Non-2xx responses, and responses that are neither JSON nor SSE, set `responses.skip_persist` and stop early (`ai:docs/architecture/response-store.md:135-139`).
+
+== Read next
+
+* xref:./capacity.adoc[Capacity planning and scaling] budgets the descriptors that the store pools hold.
+* xref:./health-observability.adoc[Health, admin endpoints, and observability] covers the `/ready` endpoint and the metrics listener.
+* xref:./config-lifecycle.adoc[Configuration lifecycle] applies store configuration changes by reload or restart.
+* xref:./upgrades.adoc[Upgrades and version compatibility] covers the release lines and the AI image's Praxis snapshot.
+* xref:architecture/state-and-agents.adoc[State and agent traffic] covers which state outlives a request.
+* xref:developer/conversation-state.adoc[Conversation state] covers the client's view of stored responses and Conversations.
+* xref:configurer/state-tools.adoc[State, tools, and conversations] configures the store, rehydration, and Conversations filters.
