@@ -5,7 +5,10 @@
 // ai:docs/guides/managed-responses.md:33-35
 // ai:docs/guides/managed-responses.md:39-42
 // ai:docs/guides/managed-responses.md:145-148
+// ai:docs/guides/managed-responses.md:170-172
 // ai:docs/guides/managed-responses.md:211-224
+// ai:docs/guides/managed-responses.md:252
+// ai:docs/operations/store/schema-migration.md:3-5,12
 // ai:docs/filters/agents/openai_conversations.md:6
 // ai:docs/filters/agents/openai_conversations.md:10
 // ai:docs/filters/agents/openai_conversations.md:12
@@ -15,14 +18,14 @@
 // ai:docs/filters/agents/openai_responses_rehydrate.md:6
 // ai:docs/architecture/response-store.md:3-4
 // ai:docs/architecture/response-store.md:26-36
-// ai:docs/architecture/response-store.md:50-59
+// ai:docs/architecture/response-store.md:50-64
 // ai:docs/architecture/response-store.md:66-82
 // ai:docs/architecture/response-store.md:84-91
 // ai:docs/architecture/response-store.md:117-129
 // ai:docs/architecture/response-store.md:155-189
-// ai:docs/architecture/response-store.md:216-224
+// ai:docs/architecture/response-store.md:216-225
 // ai:docs/architecture/response-store.md:231-241
-// ai:docs/architecture/response-store.md:336-341
+// ai:docs/architecture/response-store.md:336-342
 // ai:docs/architecture/response-store.md:354-375
 // ai:docs/conformance/openai-responses-state-conformance.md:23-25
 // ai:docs/conformance/openai-responses-state-conformance.md:86-88
@@ -33,6 +36,7 @@
 // ai:docs/filters/core/state_owner.md:6,10
 // ai:apis/src/openai/responses/rehydrate/mod.rs:1660-1683
 // ai:apis/src/openai/responses/rehydrate/mod.rs:1819-1825
+// ai:apis/src/openai/responses/store/filter.rs:203,1333-1335,1636-1641
 
 A managed Responses pipeline lets the gateway hold the history that a client would otherwise resend on every turn.
 The client sends new input with an identifier, and the gateway replays the stored turns into inference.
@@ -46,7 +50,7 @@ Send that ID as `previous_response_id` on the next request, together with the ne
 The rehydration filter fetches the stored response, requires status `"completed"`, and prepends the stored history to the replay.
 Managed Responses stores completed responses by default, and `store: false` removes the replay source for that response.
 The store keys each response on the response body's own `id`, so the value to keep is the ID the response returns.
-The field is stripped from the upstream body and restored into the response, so continuation comes from gateway state rather than the backend's own history.
+The `previous_response_id` field is stripped from the upstream body and restored into the response, so continuation comes from gateway state rather than the backend's own history.
 
 == Attach turns to a managed Conversation
 
@@ -137,7 +141,7 @@ The cases below separate the local resource endpoints from continuation on `POST
 
 | `GET /v1/responses/\{id\}` while a streamed response is still generating
 | HTTP 404
-| The record and event log are persisted at the terminal event, so an early GET finds nothing.
+| The record and event log are persisted at the terminal event, so an early GET normally finds nothing.
 
 | `GET /v1/responses/\{id\}?stream=true` on a response without a complete replay log
 | HTTP 400 `invalid_request_error`
@@ -182,7 +186,7 @@ Do not expose it as a multi-tenant service without authenticated owner scoping.
 
 | Owner identity
 | The trusted identity the chain derives from its identity sources.
-| Every record is scoped to `tenant_id`, `owner_issuer`, and `owner_subject`, so a later turn must resolve to the same owner. If the deployment reads identity from request headers, those headers must come through a trusted upstream boundary, and the state owner filter validates and strips them rather than authenticating their producer.
+| Every record is scoped to `tenant_id`, `owner_issuer`, and `owner_subject`, so a later turn must resolve to the same owner. Header-derived identity must cross a trusted boundary; the state owner filter validates and strips the headers rather than authenticating their producer.
 
 |===
 
