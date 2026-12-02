@@ -1,4 +1,89 @@
 = Glossary
-:guide-no-sources:
 
-// STUB
+// Sources:
+// praxis:docs/architecture/pipeline-concepts.md:11-18
+// praxis:docs/architecture/pipeline-concepts.md:36-40
+// praxis:docs/architecture/overview.md:73-75
+// praxis:docs/architecture/overview.md:110-117
+// praxis:docs/operating/configuration.md:272-279
+// praxis:docs/operating/configuration.md:296-297
+// praxis:docs/operating/load-balancing.md:3-7
+// praxis:docs/operating/load-balancing.md:18-19
+// praxis:docs/operating/load-balancing.md:24-27
+// praxis:docs/operating/load-balancing.md:186-191
+// praxis:docs/filters/http/traffic_management/router.md:6
+// praxis:docs/filters/http/traffic_management/router.md:10-14
+// praxis:docs/filters/http/traffic_management/router.md:25-29
+// praxis:docs/filters/http/traffic_management/load_balancer.md:6
+// ai:docs/filters/routing/provider_route.md:6
+// ai:docs/filters/routing/provider_route.md:10
+// ai:docs/architecture/response-store.md:3-4
+// ai:docs/architecture/response-store.md:50-59
+// policy:docs/content/overview.md:25-30
+// policy:docs/content/auditing.md:29-32
+// policy:docs/content/apl/tainting.md:3-7
+// policy:docs/content/apl/tainting.md:34-40
+// grid:docs/architecture/overview.md:3-17
+// grid:docs/architecture/overview.md:36-37
+// grid:docs/architecture/overview.md:199-212
+// grid:docs/architecture/overview.md:352-360
+// grid:docs/architecture/overview.md:362-368
+// grid:docs/architecture/overview.md:393-396
+
+This glossary gives the short meaning of each term and links to the page that owns it.
+
+Cluster::
+A named group of upstream endpoints that share one load-balancing strategy and optionally one health check.
+Each cluster selects its strategy independently, and the default is `round_robin` (see xref:../architecture/routing-and-backends.adoc[Routing and backend selection]).
+
+Control plane::
+The AI Grid Network (AGN) control plane is the layer that prepares routing state for gateways: it watches Kubernetes resources, learns remote provider state, scores candidates, and writes a local routing overlay.
+It decides what should be routable and does not proxy HTTP traffic (see xref:../admin/multi-region.adoc[Multi-region with AGN]).
+
+Data plane::
+Praxis AI and Praxis Core, the layer that carries requests: it parses requests, selects routes, injects provider credentials, and proxies to model backends.
+It performs the request routing that the control plane prepares (see xref:../admin/multi-region.adoc[Multi-region with AGN]).
+
+Endpoint::
+One `host:port` address in a cluster, with an optional relative weight, that a load balancer can select for a request.
+A cluster is the named group, and an endpoint is one member of it (see xref:../architecture/routing-and-backends.adoc[Routing and backend selection]).
+
+Filter::
+One processing unit in a pipeline, implementing `HttpFilter` or `TcpFilter`, that runs once per request (see xref:../architecture/listeners-chains-filters.adoc[Listeners, filter chains, and filters]).
+
+Filter chain::
+A named, reusable group of filters declared in YAML under `filter_chains`.
+A chain is a configuration-only concept, and a listener concatenates its chains into one pipeline at startup (see xref:../architecture/listeners-chains-filters.adoc[Listeners, filter chains, and filters]).
+
+Listener::
+An address that a Praxis process binds, together with the filter chains that process its traffic.
+Its `name` resolves its pipeline at startup, and an HTTP listener requires at least one filter chain (see xref:../architecture/listeners-chains-filters.adoc[Listeners, filter chains, and filters]).
+
+Overlay::
+A routing overlay is the versioned routing state that the AGN Operator renders for one gateway and writes as a ConfigMap.
+The gateway validates its schema, digest, scope, provenance, and candidate bounds, loads a snapshot, and routes from it, so a request does not call Kubernetes or the operator to decide where to go (see xref:../admin/multi-region.adoc[Multi-region with AGN]).
+
+Policy decision::
+The policy engine's ruling on one operation.
+The engine resolves the caller's identity, evaluates the policy attached to the operation, and applies the resulting effects, so the operation is allowed, denied, or modified before it reaches the backend (see xref:../architecture/policy-evaluation.adoc[Policy evaluation]).
+
+Provider route::
+A provider-local mapping from an authenticated edge routing selection to a private backend cluster, performed by the `provider_route` filter.
+It validates the exact candidate, model, and path against provider-local configuration and removes the `x-ai-routing-*` peer fields before the backend hop.
+A route matches the client request itself, while a provider route validates a selection that the edge already made (see xref:../architecture/routing-and-backends.adoc[Routing and backend selection]).
+
+Response store::
+Durable persistence for OpenAI Responses API responses, so retrieval, deletion, and input-item pagination survive proxy restarts.
+PostgreSQL and SQLite are the supported backends (see xref:../architecture/state-and-agents.adoc[State and agent traffic]).
+
+Route::
+An entry in a router's route table that matches a request path or path prefix, optionally with a host and headers, and names the cluster that serves the match.
+The router writes the selected cluster and does not pick an endpoint (see xref:../architecture/routing-and-backends.adoc[Routing and backend selection]).
+
+Session taint::
+Labels attached to a session that later policy can read, so a decision can depend on what the session did earlier.
+Labels are monotonic, and a `session`-scoped label persists across requests (see xref:../architecture/policy-evaluation.adoc[Policy evaluation]).
+
+Upstream::
+The backend address that a request is forwarded to.
+The load balancer selects an endpoint from the cluster and writes it as the request's upstream (see xref:../architecture/routing-and-backends.adoc[Routing and backend selection]).
