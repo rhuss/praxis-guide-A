@@ -9,12 +9,13 @@
 // ai:docs/developing/cli-vllm-through-praxis.md:135-157
 // ai:docs/developing/cli-vllm-through-praxis.md:192-208
 // ai:docs/developing/cli-vllm-through-praxis.md:280-311
-// ai:docs/developing/cli-vllm-through-praxis.md:444-471
+// ai:docs/developing/cli-vllm-through-praxis.md:444-472
 // ai:docs/developing/cli-vllm-through-praxis.md:503-520
 // ai:docs/developing/cli-vllm-through-praxis.md:533-562
 // ai:docs/developing/cli-vllm-through-praxis.md:728
 // ai:docs/developing/cli-vllm-through-praxis.md:1015-1025
 // ai:docs/developing/cli-vllm-through-praxis.md:1039-1090
+// ai:examples/configs/openai/responses/codex-http-chat-translation.yaml:84-90
 // ai:docs/developing/cli-vllm-through-praxis.md:262-270
 // ai:docs/developing/cli-vllm-through-praxis.md:371-384
 // ai:docs/developing/cli-vllm-through-praxis.md:564-576
@@ -142,7 +143,6 @@ The GPU suite and the client acceptance lanes publish `qualification.json` with 
 == The vLLM path and the GPU prerequisite
 
 The verified self-hosted path serves inference with vLLM, an OpenAI-compatible server that needs a GPU.
-The GPU requirement belongs to vLLM.
 The upstream run used an NVIDIA A10G.
 The client guide offers two ways to get a vLLM server: an on-demand GPU endpoint that provisions a temporary GPU and publishes a URL, or a local server on a GPU you already have.
 
@@ -201,7 +201,7 @@ cargo build -p praxis-ai-proxy --no-default-features \
   --features standard,openai-all,store-sqlite,basic-auth-filter
 ----
 
-The Claude Code, OpenCode, pi, and all-in-one examples use the `basic_auth` filter for client authentication; the Codex examples forward the client Bearer credential.
+The Claude Code, OpenCode, pi, and all-in-one examples use the `basic_auth` filter for client authentication; the native Codex example forwards the client Bearer credential, and the translated Codex example injects the backend credential.
 That filter is an experimental opt-in behind `basic-auth-filter`, outside the `full`, `openai-all`, and `store-all` groups, so a source build that runs those examples must name it too.
 A configuration that names a filter the binary was built without fails at startup.
 The stock image rejects the experimental Responses filters for the same reason.
@@ -235,8 +235,6 @@ A harness is a real client with its own tool loop, so a successful edit is bette
 Run one small edit against the gateway and confirm both the client-visible result and the gateway log.
 The client configuration stays in the harness's own configuration or environment; the examples in `examples/configs/` and the upstream coding client guide cover the per-client setup.
 
-Export the served model name and the gateway credential the client uses.
-
 . Start the gateway with its log visible, or keep a second terminal on the gateway container; the client guide names that container `praxis-vllm`.
 +
 [source,bash]
@@ -244,7 +242,7 @@ Export the served model name and the gateway credential the client uses.
 podman logs -f praxis-vllm
 ----
 
-. Export the served model name and the gateway credential the client uses.
+. Export the served model name that the vLLM command uses.
 +
 [source,bash]
 ----
@@ -288,33 +286,33 @@ test -f praxis-vllm-check.txt
 
 For OpenCode, the headless form emits one JSON event per line:
 +
+Check: the output contains `step_start`, at least one `text` event, and `step_finish`.
++
 [source,bash]
 ----
 opencode run --model "praxis/$VLLM_MODEL" --format json -- "Summarize README.md" < /dev/null
 ----
 // expect: contains "step_start" and contains "step_finish"
-+
-Check: the output contains `step_start`, at least one `text` event, and `step_finish`.
-+
+
 For pi, the headless JSON form reports a failed turn in the stop reason, not in the exit code:
++
+Check: the final `message_end` event does not carry `stopReason: "error"`.
 +
 [source,bash]
 ----
 pi --print --mode json --offline --no-session --model "praxis/$VLLM_MODEL" -- "Summarize README.md" < /dev/null
 ----
 // expect: not-contains '"stopReason":"error"'
-+
-Check: the final `message_end` event does not carry `stopReason: "error"`.
 
 . Read the gateway log for the request.
++
+Check: the access log shows the request, and the user agent field identifies the client.
 +
 [source,bash]
 ----
 podman logs praxis-vllm | tail -n 50
 ----
 // expect: contains "user_agent"
-+
-Check: the access log shows the request, and the user agent field identifies the client.
 +
 Codex 0.162 and newer send provider requests from a long-lived `app-server` daemon, so a stale daemon can keep an old credential after you re-export it.
 A user agent that carries two Codex versions, one for the TUI and one for the daemon, identifies that case.
