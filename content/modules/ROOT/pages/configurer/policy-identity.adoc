@@ -48,6 +48,7 @@
 // policy:docs/content/identity-delegation.md:54-61
 // policy:docs/content/identity-delegation.md:278-281
 // policy:docs/content/identity-delegation.md:328-341
+// policy:docs/content/identity-delegation.md:352-355
 // policy:docs/content/identity-delegation.md:360-363
 // policy:docs/content/identity-delegation.md:421-424
 // policy:docs/content/identity-delegation.md:432-436
