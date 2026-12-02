@@ -87,6 +87,13 @@ rules:
       - '\{ai-experimental-image\}'
       - '\[WARNING\]'
       - 'xref:\.\./configurer/state-tools\.adoc'
+  - glob: content/modules/ROOT/pages/developer/conversation-state.adoc
+    require:
+      - '\{ai-experimental-image\}'
+      - '\[WARNING\]'
+      - 'lab'
+    forbid:
+      - 'production-ready'
   - glob: content/modules/ROOT/pages/**/*.adoc
     forbid:
       - '\bdocker\s+(run|pull|network|rm|exec)\b'

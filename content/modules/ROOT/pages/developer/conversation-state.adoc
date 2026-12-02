@@ -1,4 +1,196 @@
 = Conversation state
-:guide-no-sources:
 
-// STUB
+// Sources:
+// ai:docs/guides/managed-responses.md:3-7
+// ai:docs/guides/managed-responses.md:33-35
+// ai:docs/guides/managed-responses.md:39-42
+// ai:docs/guides/managed-responses.md:145-148
+// ai:docs/guides/managed-responses.md:211-224
+// ai:docs/filters/agents/openai_conversations.md:6
+// ai:docs/filters/agents/openai_conversations.md:10
+// ai:docs/filters/agents/openai_conversations.md:12
+// ai:docs/filters/agents/openai_conversations.md:14
+// ai:docs/filters/agents/openai_responses_store.md:6
+// ai:docs/filters/agents/openai_responses_store.md:10-12
+// ai:docs/filters/agents/openai_responses_rehydrate.md:6
+// ai:docs/architecture/response-store.md:3-4
+// ai:docs/architecture/response-store.md:26-36
+// ai:docs/architecture/response-store.md:50-59
+// ai:docs/architecture/response-store.md:66-82
+// ai:docs/architecture/response-store.md:84-91
+// ai:docs/architecture/response-store.md:117-129
+// ai:docs/architecture/response-store.md:155-189
+// ai:docs/architecture/response-store.md:216-224
+// ai:docs/architecture/response-store.md:231-241
+// ai:docs/architecture/response-store.md:336-341
+// ai:docs/architecture/response-store.md:354-375
+// ai:docs/conformance/openai-responses-state-conformance.md:23-25
+// ai:docs/conformance/openai-responses-state-conformance.md:86-88
+// ai:docs/conformance/openai-responses-state-conformance.md:131-137
+// ai:docs/conformance/openai-responses-state-conformance.md:141-144
+// ai:docs/features.md:80-89
+// ai:docs/features.md:100-118
+// ai:docs/filters/core/state_owner.md:6,10
+// ai:apis/src/openai/responses/rehydrate/mod.rs:1660-1683
+// ai:apis/src/openai/responses/rehydrate/mod.rs:1819-1825
+
+A managed Responses pipeline lets the gateway hold the history that a client would otherwise resend on every turn.
+The client sends new input with an identifier, and the gateway replays the stored turns into inference.
+The client selects one of two identifiers for that history: a stored response named with `previous_response_id`, or a managed Conversation attached with `conversation`.
+A passthrough route claims none of the state behavior and leaves history to the upstream.
+
+== Continue from a stored response
+
+Send the first Responses request with `store` enabled, then keep the `id` of the completed response object.
+Send that ID as `previous_response_id` on the next request, together with the new `input`.
+The rehydration filter fetches the stored response, requires status `"completed"`, and prepends the stored history to the replay.
+Managed Responses stores completed responses by default, and `store: false` removes the replay source for that response.
+The store keys each response on the response body's own `id`, so the value to keep is the ID the response returns.
+The field is stripped from the upstream body and restored into the response, so continuation comes from gateway state rather than the backend's own history.
+
+== Attach turns to a managed Conversation
+
+The `openai_conversations` filter serves all `/v1/conversations` endpoints locally and never forwards matched requests upstream.
+Create a conversation with `POST /v1/conversations`, then pass the returned ID in a later Responses request's `conversation` field.
+For a completed JSON or SSE response, the gateway appends the request input and final output items to that owner-scoped Conversation.
+Incomplete or failed streams do not append a turn.
+Conversation CRUD needs no model call, so it works without an inference backend.
+Place the filter after the response store in the request chain; the reverse response hooks then append the turn before the response is stored.
+
+`previous_response_id` and `conversation` are mutually exclusive.
+A request that sends both is rejected with HTTP 400 and the code `mutually_exclusive_parameters`.
+
+== What the storage mode changes
+
+Responses and Conversations read from a configured store backend.
+The backend determines whether history survives a restart and how records are shared.
+
+[cols="2,2,3",options="header"]
+|===
+| Storage mode | Survives a proxy restart | What else changes
+
+| PostgreSQL
+| Yes
+| Connection-pooled, owner-scoped, with configurable TLS modes and optional client-certificate authentication.
+
+| File-backed SQLite
+| Yes
+| Uses WAL, so the file must live on local storage that supports WAL shared memory, not on a network filesystem.
+
+| In-memory SQLite
+| No
+| A single-connection, transient database. A replacement pool is a different database, so the active store state is lost.
+
+|===
+
+Durable persistence makes retrieval, deletion, and input-item pagination survive proxy restarts.
+Responses and Conversations share one SQL pool when their effective backend configuration matches; both must select the same conversations table.
+A container deployment keeps a file-backed database only if the database path is on a mounted volume.
+
+Every read, write, and delete is scoped by the complete trusted owner identity: `tenant_id`, `owner_issuer`, and `owner_subject`.
+Resource IDs are globally unique, and an owner-preserving conflict predicate rejects reuse of an existing ID under another owner.
+A lookup for a mismatched owner returns nothing, so another owner's record appears absent.
+Single-tenant deployments use a `"default"` tenant sentinel and still isolate issuer and subject.
+
+Retention is optional.
+Store filters accept `ttl`, `sweep_interval`, and `sweep_batch_size`; omitting `ttl` disables the reaper.
+`sweep_interval` defaults to one hour and `sweep_batch_size` to 1000 records per batch.
+TTL is measured from record creation, not last access, so activity does not extend retention.
+TTL is not a storage-capacity guarantee.
+
+== Failure cases the client must handle
+
+The client sends identifiers the gateway may no longer resolve.
+The cases below separate the local resource endpoints from continuation on `POST /v1/responses`.
+
+[cols="3,3,3",options="header"]
+|===
+| Situation | Gateway response | What it means
+
+| `previous_response_id` names an unknown, deleted, expired, or other-owner response
+| HTTP 400 `invalid_request_error`, message `response '<id>' not found`
+| The store has no completed record to replay. TTL expiry, an explicit delete, and an owner mismatch all reach this path.
+
+| The stored response has a status other than `completed`
+| HTTP 400 `invalid_request_error`, message `cannot continue from response with status '<status>'`
+| The response was stored but is not eligible as a continuation base.
+
+| The request sends both `previous_response_id` and `conversation`
+| HTTP 400, code `mutually_exclusive_parameters`
+| Only one history selector is allowed.
+
+| `conversation` is malformed or names a missing record
+| HTTP 400
+| The conversation cannot be resolved.
+
+| The store is unavailable or a conversation lookup fails
+| HTTP 500
+| The gateway could not reach its state, which is different from a missing record.
+
+| A request needs the store for persistence or rehydration and none is provisioned
+| HTTP 500
+| The pipeline is missing a store filter.
+
+| `GET`, `DELETE`, or `input_items` on an unknown, deleted, or other-owner response; Conversations CRUD on an unknown or other-owner resource
+| HTTP 404
+| Local endpoints treat an inaccessible resource as absent.
+
+| `GET /v1/responses/\{id\}` while a streamed response is still generating
+| HTTP 404
+| The record and event log are persisted at the terminal event, so an early GET finds nothing.
+
+| `GET /v1/responses/\{id\}?stream=true` on a response without a complete replay log
+| HTTP 400 `invalid_request_error`
+| The response is not replayable, and the gateway does not fabricate a partial stream.
+
+|===
+
+A backend switch or a new store does not carry the old records with it.
+The store reads only the backend its configuration names, and a reload that changes the store configuration retires the previous pool after drain.
+Records left in the old backend no longer resolve, so a continuation from one takes the not-found path.
+An in-memory database is always a different transient database after a replacement.
+
+== Build prerequisites
+
+Managed Responses, its stores, and Conversations are experimental and absent from the default `praxis-ai-proxy` build.
+Use the `{ai-experimental-image}` image, or build from source with `openai-all` and a store backend.
+`openai-all` selects the complete experimental OpenAI stack without choosing a database backend; pair it with `store-sqlite`, `store-postgres`, or `store-all`.
+The `{ai-experimental-image}` image builds `full,openai-all,store-all`.
+A configuration that selects a backend absent from the binary is rejected while the pipeline is constructed, and a filter the binary lacks fails at startup.
+
+== Lab-only scope
+
+[WARNING]
+====
+The upstream managed Responses guide describes its pipeline as a single-owner loopback lab with no ingress authentication.
+Do not expose it as a multi-tenant service without authenticated owner scoping.
+====
+
+== What the client keeps
+
+[cols="2,3,3",options="header"]
+|===
+| Identifier | Where it comes from | Why the client keeps it
+
+| Response ID
+| The `id` of a stored Responses object.
+| Send it as `previous_response_id` to continue the response, or to resume a pending approval.
+
+| Conversation ID
+| The ID returned by `POST /v1/conversations`.
+| Send it as `conversation` to attach later turns and to list or delete the conversation's items.
+
+| Owner identity
+| The trusted identity the chain derives from its identity sources.
+| Every record is scoped to `tenant_id`, `owner_issuer`, and `owner_subject`, so a later turn must resolve to the same owner. If the deployment reads identity from request headers, those headers must come through a trusted upstream boundary, and the state owner filter validates and strips them rather than authenticating their producer.
+
+|===
+
+In the `single_tenant` mode, the owner identity is fixed for every request, so the client keeps no owner state.
+
+== Related pages
+
+* xref:./tools-and-agents.adoc[Tools and agent traffic] resumes an MCP approval with `previous_response_id` and explains which managed filters need a store.
+* xref:./streaming-errors.adoc[Streaming, errors, and cancellation] covers streamed failures and cancellation.
+* xref:../admin/persistence.adoc[Persistence, retention, and recovery] covers store deployment, retention, and recovery.
+* xref:../configurer/state-tools.adoc[State, tools, and conversations] configures the store, rehydration, and Conversations filters.
