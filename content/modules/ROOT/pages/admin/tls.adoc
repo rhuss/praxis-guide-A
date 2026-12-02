@@ -39,6 +39,7 @@
 
 Praxis uses TLS at two boundaries: a listener terminates TLS for clients, and a cluster connects to backends over TLS (`praxis-ai-core:docs/operating/tls.md:37-40`, `praxis-ai-core:docs/operating/tls.md:164-166`).
 Both the standalone proxy and the Praxis AI gateway configure those boundaries with Praxis core `tls` blocks, and the two images run different Praxis snapshots (`praxis:docs/operating/tls.md:37-41`, `praxis-ai-core:docs/operating/tls.md:37-40`).
+The choice follows the trust boundaries: clients may need TLS to the gateway, and the backend may need its own encrypted or authenticated leg.
 This page terminates TLS on a listener, sets the minimum protocol version, requires client certificates, verifies upstream certificates, and tests each leg of a chain.
 It ends with the TLS transport that carries provider and callout credentials.
 xref:../configurer/credentials.adoc[Provider credentials and secrets] configures those credentials.
@@ -94,7 +95,7 @@ Check: the TLS handshake completes and the proxy answers the request.
 +
 [source,bash]
 ----
-curl https://localhost:8443/
+curl --fail-with-body https://localhost:8443/
 ----
 // expect: exit 0
 +
@@ -174,7 +175,7 @@ Check: the request that presents a client certificate completes.
 +
 [source,bash]
 ----
-curl --cert client.pem --key client-key.pem --cacert ca.pem https://localhost:8443/
+curl --fail-with-body --cert client.pem --key client-key.pem --cacert ca.pem https://localhost:8443/
 ----
 // expect: exit 0
 +
@@ -204,7 +205,7 @@ The proxy watches the certificate and key files and swaps in the new certificate
 Existing connections are unaffected, and only new handshakes use the rotated certificate (`praxis-ai-core:docs/operating/tls.md:74-77`).
 The gateway documentation also describes a ten-second fallback poll for a filesystem that emits no event (`praxis-ai-core:docs/operating/tls.md:79-83`).
 If the new certificate fails to parse, the proxy logs a warning and keeps serving the previous one, retrying with exponential backoff up to 60s (`praxis-ai-core:docs/operating/tls.md:85-88`).
-To reload all configuration, restart through the process supervisor; the gateway reserves SIGHUP for configuration reload handling (`praxis-ai-core:docs/operating/tls.md:90-93`).
+On the gateway, to reload all configuration, restart through the process supervisor; the gateway reserves SIGHUP for configuration reload handling (`praxis-ai-core:docs/operating/tls.md:90-93`).
 The standalone snapshot documents the same 500ms debounce and failed-parse handling (`praxis:docs/operating/tls.md:62-95`).
 It instead describes graceful restart through SIGHUP with FD passing (`praxis:docs/operating/tls.md:97-102`).
 
@@ -245,7 +246,7 @@ Enabling `insecure_options.allow_tls_without_sni` lets the client's `Host` heade
 
 Upstream CA trust is chosen in this order: the per-cluster CA (`tls.ca.ca_path`), the global CA (`runtime.upstream_ca_file`), and the system trust store (`praxis-ai-core:docs/operating/tls.md:187-192`).
 The global CA replaces the system trust store rather than adding to it, so a deployment that trusts both a private CA and public CAs needs a combined PEM bundle (`praxis-ai-core:docs/operating/tls.md:194-196`).
-The upstream CA file example sets `runtime.upstream_ca_file` and describes the replacement (`praxis-ai-core:examples/configs/protocols/upstream-ca-file.yaml:1-21`).
+The upstream CA file example documents `runtime.upstream_ca_file` in its comments and describes the replacement (`praxis-ai-core:examples/configs/protocols/upstream-ca-file.yaml:1-21`).
 
 . Add TLS and the backend SNI to the cluster.
 +
@@ -261,6 +262,7 @@ The upstream CA file example sets `runtime.upstream_ca_file` and describes the r
 ----
 +
 This is the cluster from the re-encryption example (`praxis-ai-core:examples/configs/protocols/tls-http-reencrypt.yaml:34-40`).
+The example's usage line generates a backend certificate and starts an HTTPS backend on `127.0.0.1:9443` (`praxis-ai-core:examples/configs/protocols/tls-http-reencrypt.yaml:10-12`).
 
 . Test the re-encrypted leg through the HTTPS listener.
 +
@@ -268,7 +270,7 @@ Check: the request passes through the TLS listener to the TLS backend.
 +
 [source,bash]
 ----
-curl https://localhost:8443/
+curl --fail-with-body https://localhost:8443/
 ----
 // expect: exit 0
 +
@@ -296,6 +298,7 @@ This is the cluster from the upstream mTLS example (`praxis-ai-core:examples/con
 ====
 `verify: false` disables upstream certificate verification, and `insecure_options.allow_tls_no_verify: true` is required to accept it; without that flag, `verify: false` is a validation error (`praxis-ai-core:docs/developing/getting-started.md:210-211`).
 The verification-disabled example restricts this setting to development and testing with self-signed certificates (`praxis-ai-core:examples/configs/protocols/tls-verify-disabled.yaml:1-5`).
+The mTLS examples also set `insecure_options.allow_private_endpoints: true` for their local backends (`praxis-ai-core:examples/configs/protocols/tls-mtls-upstream.yaml:13-15`, `praxis-ai-core:examples/configs/protocols/tls-mtls-both.yaml:13-15`).
 ====
 
 . Test the upstream mTLS leg through a plain HTTP listener.
@@ -304,7 +307,7 @@ Check: the backend that requires mutual TLS accepts the request.
 +
 [source,bash]
 ----
-curl http://localhost:8080/
+curl --fail-with-body http://localhost:8080/
 ----
 // expect: exit 0
 +
@@ -349,6 +352,10 @@ filter_chains:
                 key_path: /etc/ssl/private/proxy-client-key.pem
             endpoints:
               - "127.0.0.1:9443"
+
+insecure_options:
+  allow_private_endpoints: true
+  allow_tls_no_verify: true
 ----
 +
 This is the full mTLS example (`praxis-ai-core:examples/configs/protocols/tls-mtls-both.yaml:17-47`).
@@ -359,7 +366,7 @@ Check: the request crosses the client mTLS leg and the upstream mTLS leg.
 +
 [source,bash]
 ----
-curl --cert client.pem --key client-key.pem --cacert ca.pem https://localhost:8443/
+curl --fail-with-body --cert client.pem --key client-key.pem --cacert ca.pem https://localhost:8443/
 ----
 // expect: exit 0
 +
@@ -388,4 +395,3 @@ xref:../configurer/credentials.adoc[Provider credentials and secrets] configures
 * xref:./config-lifecycle.adoc[Configuration lifecycle] turns a TLS configuration change into a reload or a restart.
 * xref:./diagnose.adoc[Diagnose a failing gateway] separates a TLS handshake failure from an upstream or configuration failure.
 * xref:./upgrades.adoc[Upgrades and version compatibility] covers the release lines and the Praxis snapshot in each image.
-* xref:../configurer/credentials.adoc[Provider credentials and secrets] configures the credentials that travel over these connections.
