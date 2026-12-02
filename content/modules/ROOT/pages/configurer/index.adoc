@@ -1,4 +1,79 @@
 = Gateway configuration guide
-:guide-no-sources:
 
-// STUB
+// Sources:
+// ai:README.md:9-13
+// ai:README.md:41-58
+// ai:README.md:96-99
+// ai:docs/features.md:17-27
+// ai:docs/features.md:29-33
+// ai:docs/features.md:78-83
+// ai:docs/features.md:100-113
+// ai:docs/features.md:115-125
+// ai:docs/developing/release.md:135-143
+// praxis-ai-core:docs/operating/configuration.md:3-6
+// praxis-ai-core:docs/operating/configuration.md:8-20
+// praxis-ai-core:docs/operating/configuration.md:54-60
+// praxis-ai-core:docs/filters/http/security/policy.md:6
+// praxis-ai-core:docs/filters/http/security/policy.md:34
+// praxis-ai-core:docs/filters/http/security/policy.md:36
+
+A gateway configurer shapes the request path in YAML without writing Rust.
+You add providers, routes, credentials, state, controls, and policy by composing filters and their settings in one configuration file.
+The gateway then classifies traffic, selects backends, translates protocols, and enforces policy, while your applications keep their client libraries.
+
+== Why configuration is enough
+
+Praxis AI is an AI gateway built on Praxis, a Rust framework for building proxy servers.
+Praxis supplies the proxy runtime, listeners, TLS, load balancing, and filter framework, and Praxis AI packages the AI-specific filters and server on top of it.
+Because both products use the same runtime and filter model, the gateway behaves like the proxy, with AI filters placed in the same pipeline.
+
+The AI filters classify requests by provider format, model, streaming mode, and tool composition, and they select backends by API format, model, or MCP tool name.
+They rewrite model names and translate provider APIs, including Anthropic Messages and OpenAI Responses clients served from Chat Completions-compatible backends.
+The `policy` filter embeds the Praxis Policy Engine in the same process and runs it on the request path, so identity and authorization need no sidecar or network hop.
+
+A configuration is one YAML file.
+It declares listeners, filter chains, and filters, and the gateway rebuilds its pipelines from that file when the file changes.
+You change behavior by composing filters and their settings, not by building a custom gateway.
+
+The xref:./route-http.adoc[HTTP routing] page configures the standalone Praxis proxy.
+The AI routing, credentials, state, controls, and policy pages configure the Praxis AI gateway.
+
+== What this section assumes and what it leaves to the administrator
+
+This section assumes a running Praxis AI gateway that you can edit and reload.
+If you do not have one, the xref:../admin/index.adoc[Platform administration guide] deploys the proxy and the gateway.
+
+You own the YAML semantics of the request path: the listeners, chains, filters, routes, credentials, state, controls, and policy documents that decide what happens to a request.
+The platform administrator owns deployment, TLS, scaling, and the lifecycle of applying changes, including how a validated configuration reaches a running instance.
+
+== The pages in order
+
+* xref:./configuration-model.adoc[The configuration model] covers the YAML file in practice, validation before applying it, and what reloads.
+* xref:./route-http.adoc[Route HTTP traffic with the proxy] builds a router, load balancer, static response, and header rules for several backends.
+* xref:./route-ai.adoc[Route AI requests to providers and models] selects provider backends by API format, model, or MCP tool name, rewrites model names, and checks fallback.
+* xref:./credentials.adoc[Provider credentials and secrets] shows how credential injection keeps secrets out of the request path.
+* xref:./state-tools.adoc[State, tools, and conversations] enables response stores, Conversations, the agentic loop, MCP, and A2A.
+* xref:./controls.adoc[Controls: guardrails, limits, metering] applies content guardrails, token ceilings, token rate limits, identity header protection, and external metering.
+* xref:./policy-model.adoc[The policy model and a first policy] explains the policy document and writes a first rule that authorizes one model route.
+* xref:./policy-authorization.adoc[Authorize models, tools, and resources] authorizes entities with attributes and Cedar, CEL, or OPA decisions.
+* xref:./policy-identity.adoc[Identity, trust boundaries, and delegation] resolves user, agent, and workload identities and delegates credentials.
+* xref:./policy-data-audit.adoc[Data controls, audit, and testing] applies data controls, reads audit events, and tests a policy before rollout.
+* xref:./tune-traffic.adoc[Tune traffic behavior] sets timeouts, circuit breaking, rate limits, endpoint health, and load-balancing choices.
+* xref:./filter-catalog.adoc[Filter selection catalog] lists filters by task and says whether the standard image includes each one.
+
+== Standard image and experimental image
+
+The gateway pages start from the standard Praxis AI {ai-version} image.
+Three parts of this section need more than that image:
+
+* The translated route on xref:./route-ai.adoc[Route AI requests to providers and models] needs the experimental image.
+* xref:./state-tools.adoc[State, tools, and conversations] needs the experimental image and a store backend.
+* The token ceilings and token rate limits on xref:./controls.adoc[Controls: guardrails, limits, metering] are experimental opt-in filters that need a source build with the matching features.
+
+The experimental {ai-experimental-image} image is the standard image built with `full,openai-all,store-all`.
+That build adds the experimental OpenAI groups (Responses, agentic loop, response store, Conversations, compaction, file resolve, MCP tools) and the SQLite and PostgreSQL store backends, but no other experimental filters.
+Token rate limiting and token ceilings are among those other experimental filters, so the experimental image does not add them.
+
+The policy engine is part of the standard build, so the policy pages in this section do not need the experimental image.
+
+For the pipeline these filters sit in, see xref:../architecture/listeners-chains-filters.adoc[Listeners, filter chains, and filters].
