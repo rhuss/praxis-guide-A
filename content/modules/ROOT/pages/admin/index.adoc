@@ -25,13 +25,13 @@
 // ai:Cargo.toml:132
 // praxis:Cargo.toml:77
 // praxis:SECURITY.md:3-7
-// policy:README.md:12-13
+// policy:README.md:12-17
 // grid:README.md:3-10
 
 A platform administrator runs the Praxis proxy and the Praxis AI gateway as containerized services.
 You choose the release artifact and tag, mount and validate its configuration, start the instance, check its health, apply configuration changes, and replace the artifact when you upgrade.
 The gateway configurer decides what the YAML says; you decide which artifact runs it, how it is mounted and started, and how it stays healthy.
-The boundary matters because a configuration can be valid and still name a filter that the deployed artifact does not carry.
+Both artifacts share the Praxis runtime and the same lifecycle, so one operational track covers them, and the cost is the version skew covered below.
 Praxis is a Rust-based framework for building proxy servers, and Praxis AI is an AI gateway built on it (`praxis:README.md:11`, `ai:README.md:9-13`).
 Praxis supplies the proxy runtime, listeners, TLS, load balancing, and filter framework, and Praxis AI packages the AI filters and server on top of it (`ai:README.md:96-101`).
 
