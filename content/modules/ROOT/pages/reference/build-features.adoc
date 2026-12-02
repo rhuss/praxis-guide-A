@@ -179,7 +179,7 @@ AGN verifies its own startup prerequisites: the process's default OpenSSL librar
 
 == Experimental features
 
-Each feature in this table is off by default in the source tree unless the row says otherwise.
+All are off by default except `policy-experimental-ratelimit`, which the default `policy-builtins` bundle enables.
 The "Carried by" column names the published images or the source build that selects the feature.
 
 [cols="2,4,3",options="header"]
@@ -272,7 +272,7 @@ No published image builds the feature, so the difference applies only to a sourc
   See xref:./configuration.adoc[Configuration quick reference].
 - The `access_log` syslog sink needs `access-log-syslog`, which no published image selects (praxis:docs/operating/build-features.md:173, 247-252).
   See xref:./filters.adoc[Filter catalog].
-- OTLP export needs `otel`, and the AI routing spans need `opentelemetry`; neither published image selects them (praxis:docs/operating/build-features.md:153, ai:docs/architecture/opentelemetry.md:3-12).
+- OTLP export needs `otel`, and the AI routing spans need `opentelemetry`; no published image selects them (praxis:docs/operating/build-features.md:153, ai:docs/architecture/opentelemetry.md:3-12).
   See xref:admin/health-observability.adoc[Health, admin endpoints, and observability].
 
 == Related pages
