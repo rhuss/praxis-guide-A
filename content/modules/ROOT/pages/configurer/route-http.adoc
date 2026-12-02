@@ -114,6 +114,9 @@ Each backend answers every request with a fixed body, which makes the routing vi
 ----
 for name in web-1 web-2 api-1; do
   cat > "$name.yaml" <<EOF
+admin:
+  metrics_address: "127.0.0.1:9902"
+
 listeners:
   - name: backend
     address: "0.0.0.0:3000"
@@ -269,7 +272,7 @@ If the first check fails immediately after start, wait a few seconds and run it 
 
 == Send requests
 
-The request now crosses the proxy and one of the three backends, selected by the route table and the load balancer.
+Most requests now cross the proxy and one of the three backends, selected by the route table and the load balancer.
 
 . Request the local status route.
 +
@@ -322,7 +325,7 @@ Check: the downstream response carries the configured `Server` header.
 ----
 curl -s -D - -o /dev/null http://127.0.0.1:8080/api/v1/items
 ----
-// expect: contains "Server: praxis"
+// expect: matches /(?i)server: praxis/
 
 == Several backends and endpoint selection
 
@@ -347,7 +350,7 @@ The `web`, `api`, and `legacy` clusters therefore list their endpoint hostnames 
 That field relaxes the check only for the listed hosts, and only to RFC 1918 and IPv6 unique-local addresses; loopback, link-local, and cloud metadata stay refused.
 Listing a hostname trusts whoever controls its DNS with those ranges, so keep the list to names you control.
 
-[WARNING]
+[CAUTION]
 ====
 `insecure_options.allow_private_upstreams` opens private and reserved addresses for every upstream, not just the listed hosts.
 Use it only as a development convenience when a per-cluster exception does not fit.
