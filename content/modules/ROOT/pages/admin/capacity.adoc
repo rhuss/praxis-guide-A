@@ -1,4 +1,297 @@
 = Capacity planning and scaling
-:guide-no-sources:
 
-// STUB
+// Sources:
+// ai:docs/operations/capacity-planning.md:3-14
+// ai:docs/operations/capacity-planning.md:18-26
+// ai:docs/operations/capacity-planning.md:28-30
+// ai:docs/operations/capacity-planning.md:35-39
+// ai:docs/operations/capacity-planning.md:43-52
+// ai:docs/operations/capacity-planning.md:54-58
+// ai:docs/operations/capacity-planning.md:60-66
+// ai:docs/operations/capacity-planning.md:68-75
+// ai:docs/architecture/response-store.md:66-69
+// ai:docs/architecture/response-store.md:141-153
+// ai:docs/architecture/response-store.md:167-174
+// ai:docs/architecture/response-store.md:183-190
+// ai:docs/architecture/response-store.md:344-350
+// ai:docs/architecture/response-store.md:363-366
+// ai:docs/features.md:65-70
+// ai:docs/features.md:78-89
+// ai:docs/features.md:100-112
+// ai:docs/features.md:115-118
+// praxis-ai-core:docs/operating/capacity-planning.md:3-19
+// praxis-ai-core:docs/operating/capacity-planning.md:23-45
+// praxis-ai-core:docs/operating/capacity-planning.md:51-68
+// praxis-ai-core:docs/operating/capacity-planning.md:70-86
+// praxis-ai-core:docs/operating/capacity-planning.md:92-103
+// praxis-ai-core:docs/operating/capacity-planning.md:105-122
+// praxis-ai-core:docs/operating/capacity-planning.md:124-142
+// praxis:docs/operating/capacity-planning.md:3-20
+// praxis:docs/operating/capacity-planning.md:50-71
+// praxis:docs/operating/capacity-planning.md:73-84
+// praxis:docs/operating/capacity-planning.md:96-107
+// ai:server/src/default.yaml:11-14
+// praxis:examples/configs/operations/container-default.yaml:13-20
+
+The capacity pages for both products are about file descriptors.
+Every client connection, upstream connection (active or idle in a keep-alive pool), sub-request or callout, and running DNS lookup holds a descriptor.
+The process can hold at most its soft `RLIMIT_NOFILE` (`praxis-ai-core:docs/operating/capacity-planning.md:3-6`).
+The standalone proxy documents the same core budget (`praxis:docs/operating/capacity-planning.md:3-7`).
+Praxis AI inherits that descriptor handling from its embedded Praxis snapshot and adds metering, outbound callouts, and store pools to the budget (`ai:docs/operations/capacity-planning.md:3-14`).
+This page covers those additions, the limits that bound them, and the measurements to take before you raise concurrency or add replicas.
+xref:./health-observability.adoc[Health, admin endpoints, and observability] owns the endpoint shapes and metric definitions.
+
+Responses persistence, conversation stores, and the agentic loop that dispatches tool calls are experimental and absent from the standard `{ai-version}` image (`ai:docs/features.md:78-89`, `ai:docs/architecture/response-store.md:66-69`).
+The buffering, store-pool, and tool-callout costs below apply only to a gateway built with those groups, such as `{ai-experimental-image}` (`ai:docs/architecture/response-store.md:66-69`).
+A standard image builds none of them (`ai:docs/features.md:78-83`).
+
+The measurement steps assume a running gateway from xref:./deploy-gateway.adoc[Deploy the AI gateway] or a running proxy from xref:./deploy-proxy.adoc[Deploy the standalone proxy].
+
+== Concurrent requests
+
+The core budget starts with the request in flight.
+Each in-flight proxied request holds two descriptors, one for the client connection and one for the upstream connection (`praxis-ai-core:docs/operating/capacity-planning.md:53`).
+Each sub-request or callout in flight adds one more (`praxis-ai-core:docs/operating/capacity-planning.md:54`).
+
+`runtime.max_connections` caps concurrent requests process-wide, and a listener's `max_connections` caps concurrent requests per listener (`praxis-ai-core:docs/operating/capacity-planning.md:76-80`).
+TCP listeners that share upstream, cluster, and timeouts share one listener cap (`praxis-ai-core:docs/operating/capacity-planning.md:80`).
+Both caps count requests, not idle connections (`praxis-ai-core:docs/operating/capacity-planning.md:128-130`).
+
+The core budget table applies to both products (`praxis:docs/operating/capacity-planning.md:50-61`, `praxis-ai-core:docs/operating/capacity-planning.md:51-58`):
+
+[cols="2,3",options="header"]
+|===
+| Holder | Descriptors
+
+| Each in-flight proxied request
+| 2 (client and upstream connection)
+
+| Each sub-request or callout in flight
+| 1 more
+
+| Each idle keep-alive client
+| 1, until it or the proxy closes it
+
+| Idle upstream keep-alive pool
+| up to `upstream_keepalive_pool_size` x threads
+
+| Idle sub-request pool
+| up to `subrequest_pool_size`
+
+| Listeners, runtimes, logs, admin
+| about 30 to 60, plus 3 per worker thread
+|===
+
+The core budget example puts 128 concurrent streaming requests that each make one metering callout at `128 x 3 + 64 x threads + 128 + 64`.
+That is about 830 descriptors with four threads, before idle clients, and bursts and retries push it past a 1024 limit (`praxis:docs/operating/capacity-planning.md:63-67`, `praxis-ai-core:docs/operating/capacity-planning.md:60-64`).
+
+Praxis AI adds metering cost when `external_metering` is configured.
+The balance check runs before the request is proxied, so an in-flight metered request holds a client, a metering, and then an upstream descriptor (`ai:docs/operations/capacity-planning.md:23-25`).
+The usage report runs in the background after the response and can overlap the same client's next request (`ai:docs/operations/capacity-planning.md:25-26`).
+Budget three descriptors per concurrent metered request and four when clients send requests back to back (`ai:docs/operations/capacity-planning.md:28-30`).
+
+Each response or conversation store backend keeps a connection pool, and every pooled connection holds at least one descriptor.
+Budget its `pool.max_connections`, which defaults to 10 (`ai:docs/operations/capacity-planning.md:54-58`).
+
+Concurrent callouts share the sub-request client.
+`runtime.subrequest_max_connections` caps them and is unbounded by default (`ai:docs/operations/capacity-planning.md:43-45`).
+Past the cap, a callout waits for a slot within its own timeout and then fails (`ai:docs/operations/capacity-planning.md:48-52`).
+
+== Buffered versus streamed responses
+
+An AI gateway with the Responses store filter handles buffered and streamed responses differently (`ai:docs/architecture/response-store.md:141-153`).
+For a non-streaming response, the filter extracts the record from buffered JSON at end-of-stream (`ai:docs/architecture/response-store.md:143-144`).
+For a `stream: true` response, it captures each normalized SSE event as it passes the store seam and builds the record at the terminal event (`ai:docs/architecture/response-store.md:145-149`).
+
+The filter declares `BodyMode::StreamBuffer` with a 64 MiB ceiling globally (`ai:docs/architecture/response-store.md:344-348`).
+On a listener with an agentic retained-payload budget, the buffered response cap can be lower (`ai:docs/architecture/response-store.md:346-349`).
+Output token limits bound non-streaming Responses API payloads, typically under 2 MiB (`ai:docs/architecture/response-store.md:349-350`).
+
+Event capture is bounded separately.
+`max_event_count` defaults to 10,000 and `max_event_bytes` defaults to 16 MiB (`ai:docs/architecture/response-store.md:183-185`).
+A stream that exceeds either bound stops event capture, so its terminal event is never recorded and the response becomes non-replayable (`ai:docs/architecture/response-store.md:184-188`).
+The bounds do not affect the live client stream or the plain JSON record (`ai:docs/architecture/response-store.md:189-190`).
+
+Storage planning is separate from the live path.
+TTL is measured from record creation, not last access, and it is not a storage-capacity guarantee (`ai:docs/architecture/response-store.md:363-366`).
+
+== Long-lived streaming connections
+
+A streaming response stays in flight for as long as it generates, so it holds its client and upstream descriptors for that time (`praxis-ai-core:docs/operating/capacity-planning.md:3-6`, `praxis-ai-core:docs/operating/capacity-planning.md:53`).
+
+Idle keep-alive clients also hold descriptors.
+Each idle keep-alive client holds one descriptor until it or the proxy closes it (`praxis-ai-core:docs/operating/capacity-planning.md:55`).
+Without `downstream_keepalive_timeout_ms`, an idle client, including one that vanished behind a NAT, holds its descriptor indefinitely (`praxis-ai-core:docs/operating/capacity-planning.md:83-86`).
+
+A connection that never finishes its request headers is held until Pingora's 60 second header timeout (`praxis-ai-core:docs/operating/capacity-planning.md:131-133`).
+
+A dropped foreground AI stream does not continue in the background.
+While a response is still generating there is normally no stored record (`ai:docs/architecture/response-store.md:167-170`).
+A dropped foreground connection may interrupt the original request, and nothing keeps generation running or guarantees a replayable log (`ai:docs/architecture/response-store.md:170-174`).
+Reconnecting while generation continues requires background execution, which is not implemented (`ai:docs/architecture/response-store.md:172-174`).
+
+In a test, 128 metered streaming keep-alive clients peaked at about 420 descriptors over an idle baseline of about 40 (`ai:docs/operations/capacity-planning.md:28-30`).
+
+== Tool execution
+
+Tool execution adds outbound callouts, and every callout holds a descriptor while it runs (`ai:docs/operations/capacity-planning.md:35-39`).
+The callouts include guardrails, web search, file resolution, token fetches, and Model Context Protocol (MCP) (`ai:docs/operations/capacity-planning.md:37-39`, `ai:docs/features.md:67`).
+
+Metering adds two callouts for every metered request: the balance check and the usage report (`ai:docs/operations/capacity-planning.md:18-26`).
+Both hold a descriptor while they run (`ai:docs/operations/capacity-planning.md:20-21`).
+
+`runtime.subrequest_max_connections` caps concurrent callouts on the shared sub-request client and is unbounded by default (`ai:docs/operations/capacity-planning.md:43-45`).
+Past the cap, a callout waits for a slot within its own timeout and then fails.
+A balance check follows `fail_open`, and a usage report is dropped and counted in `praxis_ai_metering_report_failures_total` (`ai:docs/operations/capacity-planning.md:48-52`).
+Size the cap for peak callout concurrency, because it is not a throttle (`ai:docs/operations/capacity-planning.md:51-52`).
+
+An agentic loop that dispatches MCP or web-search tool calls is experimental.
+The `openai-agentic-loop` feature adds `openai_agentic_loop` and depends on `openai-responses` (`ai:docs/features.md:104`).
+The `openai-mcp-tools` feature adds `openai_mcp_connector` and `openai_mcp_streaming_selector` and needs a store backend (`ai:docs/features.md:111`).
+All OpenAI groups depend on experimental Responses, and store-backed groups need a store backend at runtime (`ai:docs/features.md:115-118`).
+These filters are present only on a gateway built with the experimental groups named above (`ai:docs/features.md:78-89`).
+
+== Resource limits
+
+[WARNING]
+====
+When the descriptor table is full, accepting clients, connecting upstream, and resolving names fail together.
+The failure appears as a burst of `502` responses and `Too many open files` or `No file descriptors available` errors (`praxis-ai-core:docs/operating/capacity-planning.md:3-19`).
+====
+
+Praxis raises its soft `RLIMIT_NOFILE` to the hard limit at startup, without privileges, and logs the result (`praxis-ai-core:docs/operating/capacity-planning.md:23-30`).
+`runtime.max_open_files` pins the soft limit instead, clamped to the hard limit (`praxis-ai-core:docs/operating/capacity-planning.md:74`).
+Startup warns when the limit is below 4096 or below what the configured connection limits need (`praxis-ai-core:docs/operating/capacity-planning.md:32-34`).
+
+Near the limit, Praxis sheds load.
+Once open descriptors reach the limit less a reserve, new HTTP requests get `503 Service Unavailable` with `Retry-After: 1`, and new TCP connections are closed (`praxis-ai-core:docs/operating/capacity-planning.md:35-39`).
+The reserve is 5% of the limit, or 64 on small limits (`praxis-ai-core:docs/operating/capacity-planning.md:36-37`).
+The reserve keeps health probes, DNS, logging, and the admin endpoint working (`praxis-ai-core:docs/operating/capacity-planning.md:39-40`).
+`runtime.shed_on_fd_pressure: false` turns shedding off (`praxis-ai-core:docs/operating/capacity-planning.md:41`).
+Praxis also serves cached DNS answers up to five minutes old when a lookup fails only for lack of descriptors or memory (`praxis-ai-core:docs/operating/capacity-planning.md:42-45`).
+
+The core settings that change the budget apply to both products (`praxis:docs/operating/capacity-planning.md:73-84`, `praxis-ai-core:docs/operating/capacity-planning.md:70-81`):
+
+[cols="2,3",options="header"]
+|===
+| Setting | Effect
+
+| `runtime.max_open_files`
+| Pin the soft limit instead of raising to the hard limit (clamped to it)
+
+| `runtime.shed_on_fd_pressure`
+| Shed with `503` near the limit (default `true`)
+
+| `runtime.max_connections`
+| Cap concurrent requests process-wide
+
+| `runtime.upstream_keepalive_pool_size`
+| Idle upstream connections kept per worker thread (default 64; `null` means Pingora's 128)
+
+| `runtime.subrequest_max_connections`
+| Cap concurrent sub-requests and callouts
+
+| listener `downstream_keepalive_timeout_ms`
+| Close idle HTTP/1.x keep-alive clients
+
+| listener `max_connections`
+| Cap concurrent requests per listener (TCP listeners sharing upstream, cluster and timeouts share one cap)
+
+| cluster `idle_timeout_ms`
+| Close pooled upstream connections left idle
+|===
+
+The core startup warning compares the limit with `2 x connections + pools + 128` when `runtime.max_connections` or every listener's `max_connections` is set (`praxis:docs/operating/capacity-planning.md:69-71`, `praxis-ai-core:docs/operating/capacity-planning.md:66-68`).
+Praxis AI adds a startup warning, `open file limit is low for this configuration` (`ai:docs/operations/capacity-planning.md:62-65`).
+It budgets two descriptors per connection allowed by `max_connections`, the idle pools, and a fixed baseline, and it does not count callouts (`ai:docs/operations/capacity-planning.md:62-65`).
+Add `subrequest_max_connections`, or one to two descriptors per concurrent metered request when it is unset, and add the store pools (`ai:docs/operations/capacity-planning.md:63-66`).
+
+Praxis raises the soft limit only as far as the hard limit.
+When the hard limit is small, raise it where the process starts (`praxis-ai-core:docs/operating/capacity-planning.md:105-118`).
+A container runtime sets it per container with `--ulimit nofile=65536:65536`, or with the daemon's `default-ulimits`, and systemd uses `LimitNOFILE=` in the unit (`praxis-ai-core:docs/operating/capacity-planning.md:116-118`).
+The startup `open file limit set` line and `praxis_process_max_fds` show what the process received (`praxis-ai-core:docs/operating/capacity-planning.md:120-122`).
+
+Load shedding does not cover every path (`praxis-ai-core:docs/operating/capacity-planning.md:124-142`):
+
+* Shedding happens per request, after a client connection is accepted, so accepting can still fail when client connections alone approach the limit (`praxis-ai-core:docs/operating/capacity-planning.md:126-129`).
+* `max_connections` caps concurrent requests, not idle connections, so close idle keep-alive clients with `downstream_keepalive_timeout_ms` (`praxis-ai-core:docs/operating/capacity-planning.md:128-131`).
+* On Linux 6.2 and later the descriptor count is read in constant time and rechecked as requests are admitted (`praxis-ai-core:docs/operating/capacity-planning.md:134-136`).
+Older kernels sample it every 50 ms, or every 250 ms above 4096 open descriptors (`praxis-ai-core:docs/operating/capacity-planning.md:136-138`).
+A very fast burst on a small limit can overshoot the reserve before the next sample (`praxis-ai-core:docs/operating/capacity-planning.md:137-138`).
+* Descriptor usage is tracked only on Linux.
+Elsewhere the limit is still raised, but nothing is shed (`praxis-ai-core:docs/operating/capacity-planning.md:139-140`).
+* HTTP/2 connections are not closed by `downstream_keepalive_timeout_ms` (`praxis-ai-core:docs/operating/capacity-planning.md:141-142`).
+
+== Measuring before scaling
+
+Measure descriptor headroom and the shedding rate before you raise concurrency or add replicas.
+The AI gateway's admin endpoint carries the gauges and counters, and xref:./health-observability.adoc[Health, admin endpoints, and observability] owns their definitions and the exposition format (`ai:docs/operations/capacity-planning.md:68-75`, `praxis-ai-core:docs/operating/capacity-planning.md:92-103`).
+The standalone proxy documents the same two gauges and the same overload counter (`praxis:docs/operating/capacity-planning.md:96-102`).
+
+The signals to watch are:
+
+* `praxis_process_open_fds` and `praxis_process_max_fds` are gauges.
+Alert when their ratio stays above about 70% (`praxis-ai-core:docs/operating/capacity-planning.md:94-95`, `praxis:docs/operating/capacity-planning.md:98-99`).
+The AI admin endpoint serves both on `/metrics` (`ai:docs/operations/capacity-planning.md:70-72`).
+* `praxis_overload_rejects_total{reason="file_descriptors"}` is a counter.
+Any sustained rate means the limit is too small for the traffic (`praxis-ai-core:docs/operating/capacity-planning.md:96-98`, `praxis:docs/operating/capacity-planning.md:100-102`).
+* `praxis_ai_metering_report_failures_total` counts usage reports that could not be delivered (`ai:docs/operations/capacity-planning.md:73-74`).
+
+On the standalone proxy, `GET /api/stats` on the admin endpoint reports the same numbers under `file_descriptors` (`praxis:docs/operating/capacity-planning.md:103-104`).
+The AI admin endpoint does not serve `/api/stats` (`ai:docs/operations/capacity-planning.md:72-75`).
+For the listener split, see xref:./health-observability.adoc[Health, admin endpoints, and observability].
+
+=== Check the descriptor signals
+
+The checks use the container names from the deploy pages.
+The AI image's built-in admin listener is `127.0.0.1:9901`, and the standalone proxy's shipped container default is `127.0.0.1:9902` (`ai:server/src/default.yaml:11-14`, `praxis:examples/configs/operations/container-default.yaml:13-20`).
+
+. Read the limit the AI process received.
++
+Check: the startup log reports that the open file limit was set.
++
+[source,bash]
+----
+podman logs praxis-ai | grep 'open file limit'
+----
+// expect: contains "open file limit set"
++
+The line shows the previous limit, the current limit, and the hard limit (`praxis-ai-core:docs/operating/capacity-planning.md:28-30`).
+
+. Read the AI gateway's descriptor gauges.
++
+Check: the scrape returns both descriptor gauges.
++
+[source,bash]
+----
+podman exec praxis-ai wget -qO- http://127.0.0.1:9901/metrics | grep -E 'praxis_process_(open|max)_fds'
+----
+// expect: contains "praxis_process_open_fds" and contains "praxis_process_max_fds"
++
+The two gauges show the current and maximum open descriptor counts (`ai:docs/operations/capacity-planning.md:70-72`).
+
+. Read the AI gateway's overload reject counter.
++
+Check: the scrape returns the overload reject counter.
++
+[source,bash]
+----
+podman exec praxis-ai wget -qO- http://127.0.0.1:9901/metrics | grep praxis_overload_rejects_total
+----
+// expect: contains "praxis_overload_rejects_total"
++
+A sustained rate on this counter means the descriptor limit is too small for the traffic (`praxis-ai-core:docs/operating/capacity-planning.md:96-98`).
+
+. Read the standalone proxy's descriptor gauges.
++
+Check: the scrape returns both descriptor gauges.
++
+[source,bash]
+----
+podman exec praxis-proxy wget -qO- http://127.0.0.1:9902/metrics | grep -E 'praxis_process_(open|max)_fds'
+----
+// expect: contains "praxis_process_open_fds" and contains "praxis_process_max_fds"
++
+The same two gauges are documented for the standalone proxy (`praxis:docs/operating/capacity-planning.md:98-99`).
+
+The gauge ratio and the overload rate are the two signals the core capacity page gives for a descriptor limit that is too small for the traffic (`praxis-ai-core:docs/operating/capacity-planning.md:94-98`).
