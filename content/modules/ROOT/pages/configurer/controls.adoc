@@ -12,9 +12,11 @@
 // ai:docs/filters/control/ai_guardrails.md:32
 // ai:docs/guides/guardrails.md:3-7
 // ai:docs/guides/guardrails.md:13-18
+// ai:docs/guides/guardrails.md:20-23
 // ai:docs/guides/guardrails.md:27-75
 // ai:docs/guides/guardrails.md:77-81
 // ai:docs/guides/guardrails.md:85-88
+// ai:docs/guides/guardrails.md:89-97
 // ai:docs/guides/guardrails.md:100-106
 // ai:docs/guides/guardrails.md:108-111
 // ai:docs/filters/control/token_ceiling.md:6
@@ -72,7 +74,7 @@
 // ai:filters/src/register.rs:282-290
 
 The gateway offers several controls that are easy to mistake for one mechanism: content screening, request-size ceilings, token budgets, identity-header protection, and external metering.
-Each one runs at a different point in the request path, reads a different input, and is carried by a different build.
+Each one runs at a different point in the request path, reads a different input, and may be carried by a different build.
 This page covers each control, states which build carries it, and records what it cannot see.
 The common risk is to install a filter and assume the traffic is covered.
 A filter enforces only the part of the request it is configured and able to observe.
@@ -118,7 +120,7 @@ The token controls below are those other experimental filters, so the experiment
 | Standard image
 
 | Token quota
-| `ai/token-quota` PPE host plugin
+| `ai/token-quota` Praxis Policy Engine host plugin
 | Source build with `token-quota-filter`
 |===
 
@@ -132,7 +134,7 @@ cargo build -p praxis-ai-proxy --features token-ceiling-filter,token-rate-limit-
 Run `praxis-ai --validate -c FILE` with that binary before deploying the configuration.
 A configuration that names a filter the binary was built without fails at startup with an unknown filter type error.
 
-The policy engine is compiled in with `policy-engine`, which the standard build includes.
+The Praxis Policy Engine is compiled in with `policy-engine`, which the standard build includes.
 How the engine runs inside the proxy process is in xref:../architecture/policy-evaluation.adoc[Policy evaluation].
 
 == Screen content with guardrails
@@ -224,11 +226,29 @@ Check: the configuration validates and the command exits zero.
 [source,bash]
 ----
 cargo build -p praxis-ai-proxy
+export BACKEND_API_KEY='<backend-key>'
 ./target/debug/praxis-ai --validate -c guardrails-usage.yaml
 ----
 // expect: exit 0
 
-A passing prompt returns Chat Completions JSON with provider usage.
+. Start the gateway with the same configuration, then send a test prompt from another terminal.
++
+[source,bash]
+----
+./target/debug/praxis-ai -c guardrails-usage.yaml
+----
++
+Check: a passing prompt returns Chat Completions JSON with provider usage.
++
+[source,bash]
+----
+export MODEL='<served-model>'
+curl --fail-with-body http://127.0.0.1:8080/v1/chat/completions \
+  -H 'content-type: application/json' \
+  -d "{\"model\":\"$MODEL\",\"messages\":[{\"role\":\"user\",\"content\":\"Hello\"}]}"
+----
+// expect: contains '"usage"'
+
 A blocked request returns 403 and never reaches inference.
 When the provider modifies a Chat prompt, the masked text can be forwarded, and redaction outside Chat has narrower support.
 The upstream recipe uses loopback endpoints and no guardrail authentication.
@@ -273,7 +293,7 @@ A catch-all rule reserves quota for every request that reaches it, including pro
 
 The filter assumes request identity has already been resolved upstream, and it does not authenticate callers.
 `key` partitions each rule's budget and defaults to one shared global bucket.
-A key can be `global`, `authenticated_subject`, `ip`, or `model`, a list of dimensions, a single header mapping, or a full spec.
+A key can be `global`, `authenticated_subject`, `ip`, or `model`, a list of dimensions, a single dimension mapping, or a full spec.
 `ip` and `model` are as caller-controlled as a header when they come from a forwarding header or a client-supplied model string, so pair them with `max_keys`.
 `max_keys` caps the distinct budget keys retained per rule and denies a new key past the cap with HTTP 429.
 
@@ -382,7 +402,7 @@ When identity comes from raw request headers, the ingress boundary must strip cl
 == Weight tokens with the PPE token quota plugin
 
 The experimental `token-quota-filter` feature registers the `ai/token-quota` host plugin with the Praxis Policy Engine.
-It does not register a `token_quota` HTTP filter or create a separate CEL policy surface.
+It does not register a `token_quota` HTTP filter or create a separate Common Expression Language (CEL) policy surface.
 `token_count` normalizes the provider's final usage and passes it to the `policy` filter as trusted response context.
 PPE selects an `llm:` route and runs the configured quota plugin, which separates cache and reasoning tokens, applies its weights, rounds up, and returns a typed result for `token_rate_limit` and `external_metering`.
 
@@ -422,10 +442,10 @@ Weights must be finite and non-negative, and omitted weights default to `1.0`.
 The plugin is the experimental `token-quota-filter` Cargo feature, so build from source with that feature.
 
 The quota result depends on a complete usage measurement.
-`token_count` processes SSE incrementally but buffers non-streaming JSON up to `max_body_bytes`, which defaults to 1 MiB.
+`token_count` processes server-sent events (SSE) incrementally but buffers non-streaming JSON up to `max_body_bytes`, which defaults to 1 MiB.
 A larger JSON response produces `usage_overflow`, and the limiter keeps its reservation estimate instead of charging actual usage.
 OpenAI Chat Completions streaming requests must set `stream_options` to `{"include_usage": true}`, or use `stream_usage_inject`; otherwise the quota result is `missing_usage` and the limiter keeps its reservation estimate.
-Shared quota requires the policy's default `body_access: read_only`, because `read_write` response buffering does not publish the quota result to the limiter.
+Shared quota requires the policy's default `body_access: read_only`, because `read_write` response buffering does not yet publish the quota result to the limiter.
 A metadata-only denial is recorded in PPE output for the host consumer but cannot stop a response whose content was already released.
 
 == Related pages
