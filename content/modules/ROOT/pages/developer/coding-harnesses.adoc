@@ -284,7 +284,7 @@ test -f praxis-vllm-check.txt
 ----
 // expect: exit 0
 
-For OpenCode, the headless form emits one JSON event per line:
+For OpenCode, the headless form emits one JSON event per line.
 +
 Check: the output contains `step_start`, at least one `text` event, and `step_finish`.
 +
@@ -294,7 +294,7 @@ opencode run --model "praxis/$VLLM_MODEL" --format json -- "Summarize README.md"
 ----
 // expect: contains "step_start" and contains "step_finish"
 
-For pi, the headless JSON form reports a failed turn in the stop reason, not in the exit code:
+For pi, the headless JSON form reports a failed turn in the stop reason, not in the exit code.
 +
 Check: the final `message_end` event does not carry `stopReason: "error"`.
 +
