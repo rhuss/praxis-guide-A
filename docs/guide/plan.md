@@ -252,7 +252,7 @@
 **Path:** `content/modules/ROOT/pages/developer/first-request.adoc`
 **Outline:** Tutorial: send a first OpenAI Responses request through the deployed gateway, read the status and body, and check the gateway log. State the standard image's scope and the prerequisites.
 **Facts to verify:** quickstart config and request `ai:docs/getting-started/quickstart.md`; standard image scope `ai:docs/features.md`, `ai:docs/developing/release.md`; classification `ai:docs/architecture/ai-inference.md`; image tags `ai:docs/developing/release.md`.
-**Content rules:** require `^Check:`; require `0.13.0`? Use `{ai-version}`; require `xref:../admin/deploy-gateway.adoc`; forbid `gpt-4`? No, the source uses gpt-4o; keep.
+**Content rules:** require `^Check:`; require `\{ai-version\}`; require `xref:\.\./admin/deploy-gateway\.adoc`.
 **Prerequisites:** running standard AI 0.13.0 gateway and an OpenAI key.
 **Steps:** follow `page-procedure.md`. Translate `docker` commands to `podman`.
 

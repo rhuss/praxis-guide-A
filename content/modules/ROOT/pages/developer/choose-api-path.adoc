@@ -18,6 +18,7 @@
 // ai:docs/conformance/translation-matrix.md:295-305
 // ai:docs/conformance/openresponses-translation.md:6-21
 // ai:docs/conformance/README.md:28-32
+// ai:docs/conformance/README.md:225-233
 // ai:docs/conformance/README.md:256-273
 // ai:docs/conformance/README.md:275-304
 // ai:docs/conformance/README.md:397-413
@@ -57,7 +58,7 @@ A listed adapter does not mean every provider operation or model is supported.
 [NOTE]
 ====
 MCP brokering and MCP tool execution inside managed Responses are different capabilities.
-The first needs only the MCP filter; the second needs the experimental managed Responses stack.
+The first needs the MCP filter, reachable MCP servers, and their authentication; the second needs the experimental managed Responses stack.
 ====
 
 == Native forwarding and translation
@@ -101,7 +102,7 @@ This table pairs a client API with a backend and names the resulting mode and bu
 | Messages
 | Native Anthropic or native vLLM
 | Native
-| Standard; a native backend determines operation support.
+| Standard; a native backend determines operation support, and the native Anthropic recipe adds `basic-auth-filter`.
 
 | Messages
 | Vertex Anthropic
@@ -111,7 +112,7 @@ This table pairs a client API with a backend and names the resulting mode and bu
 | Messages
 | Chat Completions backend
 | Translation
-| Standard; thinking and cache opt-ins are lossy, and there is no count-tokens translation.
+| Standard; thinking and cache opt-ins are lossy, there is no count-tokens translation, streaming needs the SSE adapter, and the isolated recipe adds `basic-auth-filter`.
 
 | Chat Completions
 | Selected Anthropic Messages provider
@@ -149,7 +150,7 @@ This table pairs a client API with a backend and names the resulting mode and bu
 | The A2A filter is always compiled.
 |===
 
-The build and prerequisite columns matter as much as the mode.
+The build and boundary column matters as much as the mode.
 A mode that is compiled into the standard image still needs the right backend, credentials, and model access.
 
 == The compatibility boundaries that decide the choice
@@ -177,7 +178,7 @@ Conversations served from a local store are a separate managed capability with i
 
 Authentication is deployment-owned and separate from the client protocol.
 A native Anthropic or vLLM route accepts the hosted `x-api-key` or a caller bearer, and a native backend determines which operations work.
-A translated route strips the caller's provider credential and injects the backend key.
+For the Anthropic translations, a translated route strips the caller's provider credential and injects the backend key.
 The Chat Completions to Anthropic direction needs an explicit translation permission and a projected selected-provider secret.
 Azure, Vertex, and Bedrock add their own resource, project, region, and identity data.
 Authentication does not select the upstream endpoint or grant provider-side permissions.
@@ -254,7 +255,7 @@ At this baseline, 7 of 7 in-scope templates pass, and 10 of 17 templates are out
 === Checking one release
 
 To check the exact path, state, and streaming behavior for this release, read the translation matrix and conformance report at the pinned {ai-version} source, then confirm the outcome on the xref:../reference/api-paths.adoc[API path compatibility matrix].
-The report records its reference revision, and the matrix names the evidence file for each cell.
+The report records its reference revision, and the per-surface matrix tables name the evidence file for each cell.
 A fixture or a passing template qualifies that fixture or template, not every provider that serves the same dialect.
 
 == Choose in practice
