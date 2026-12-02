@@ -45,7 +45,7 @@ xref:./health-observability.adoc[Health, admin endpoints, and observability] own
 
 Responses persistence, conversation stores, and the agentic loop that dispatches tool calls are experimental and absent from the standard `{ai-version}` image (`ai:docs/features.md:78-89`, `ai:docs/architecture/response-store.md:66-69`).
 The buffering, store-pool, and agentic and MCP tool-callout costs below apply only to a gateway built with those groups, such as `{ai-experimental-image}` (`ai:docs/architecture/response-store.md:66-69`).
-A standard image builds none of those groups (`ai:docs/features.md:78-83`).
+A standard image builds none of those experimental groups (`ai:docs/features.md:78-83`).
 
 The measurement steps assume a running gateway from xref:./deploy-gateway.adoc[Deploy the AI gateway] or a running proxy from xref:./deploy-proxy.adoc[Deploy the standalone proxy].
 
@@ -278,7 +278,7 @@ Check: an idle gateway has no overload counter yet.
 ----
 podman exec praxis-ai wget -qO- http://127.0.0.1:9901/metrics | grep -c praxis_overload_rejects_total || true
 ----
-// expect: contains "0"
+// expect: matches /^0$/
 +
 The counter is created by the first rejection, so a fresh gateway has no series until a request is shed (`praxis-ai-core:crates/protocol/src/http/pingora/metrics.rs:779-783`).
 A sustained rate on this counter means the descriptor limit is too small for the traffic (`praxis-ai-core:docs/operating/capacity-planning.md:96-98`).
