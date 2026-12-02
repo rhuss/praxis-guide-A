@@ -3,6 +3,7 @@
 // Sources:
 // ai:docs/conformance/openai-responses-state-conformance.md:3-9
 // ai:docs/conformance/openai-responses-state-conformance.md:27
+// ai:docs/conformance/specs/openai-openapi.yaml:99579-99619
 // ai:docs/conformance/openai-responses-state-conformance.md:97
 // ai:docs/features.md:80-89
 // ai:docs/features.md:104
@@ -35,10 +36,11 @@
 // ai:docs/guides/managed-responses.md:201-202
 // ai:docs/architecture/response-store.md:3-4
 // ai:docs/architecture/response-store.md:66-68
-// ai:docs/architecture/response-store.md:211-229
+// ai:docs/architecture/response-store.md:211-233
 // ai:docs/architecture/response-store.md:373
 // ai:docs/architecture/response-store.md:393-396
 // ai:docs/filters/agents/openai_conversations.md:6
+// ai:docs/filters/agents/openai_conversations.md:10
 // ai:docs/filters/agents/openai_conversations.md:14
 
 Tool use turns one request into a sequence: the client declares tools, the model returns calls, and something executes those calls and returns the results.
@@ -148,6 +150,7 @@ Context routes always use `ttl_seconds`, and a completed task does not evict the
 == What the client tracks
 
 A managed pipeline makes the gateway remember part of the exchange, but the client still owns the identifiers it sends back.
+The xref:../architecture/state-and-agents.adoc[State and agent traffic] page covers the gateway-side state behind these identifiers.
 
 [cols="2,3,2",options="header"]
 |===
