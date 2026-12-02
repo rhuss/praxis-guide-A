@@ -129,14 +129,6 @@ Unmapped models and paths keep their body unchanged and use `fallback_upstream` 
 
 . Write the model mapping and its clusters to `model-to-provider.yaml`.
 +
-Check: the file exists.
-+
-[source,bash]
-----
-test -f model-to-provider.yaml
-----
-// expect: exit 0
-+
 [source,yaml]
 ----
 listeners:
@@ -169,6 +161,14 @@ filter_chains:
 insecure_options:
   allow_private_endpoints: true
 ----
++
+Check: the file exists.
++
+[source,bash]
+----
+test -f model-to-provider.yaml
+----
+// expect: exit 0
 
 . Validate the configuration with the standard gateway image.
 +
@@ -199,14 +199,6 @@ The translator converts streaming Chat Completions SSE responses incrementally.
 `path_rewrite` then changes the upstream endpoint from `/v1/responses` to `/v1/chat/completions`.
 
 . Write the translation chain to `responses-to-chat.yaml`.
-+
-Check: the file exists.
-+
-[source,bash]
-----
-test -f responses-to-chat.yaml
-----
-// expect: exit 0
 +
 [source,yaml]
 ----
@@ -244,6 +236,14 @@ filter_chains:
 insecure_options:
   allow_private_endpoints: true
 ----
++
+Check: the file exists.
++
+[source,bash]
+----
+test -f responses-to-chat.yaml
+----
+// expect: exit 0
 
 . Validate the configuration with the experimental gateway image.
 +
