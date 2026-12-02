@@ -61,10 +61,11 @@ xref:./policy-identity.adoc[Identity, trust boundaries, and delegation] covers t
 == Rule forms and effects
 
 Each entry in `authorization.pre_invocation:` or `authorization.post_invocation:` is a rule.
-Two forms exist.
+Two forms exist, plus a `when:`/`do:` form for richer conditionals.
 `require(predicate)` denies unless the predicate holds.
 `predicate: effect` runs the effect when the predicate holds.
-`require(a, b)` denies if either part is false, an implicit and, and `require(a | b)` denies only if both parts are false.
+`require(a, b)` denies if either part is false, an implicit and.
+`require(a | b)` denies only if both parts are false.
 
 A predicate reads attributes resolved from the caller's identity and request context.
 It can be a bare attribute, a comparison, a set membership test, an existence test, a containment test, or a logical composition.
@@ -398,16 +399,17 @@ Validate the document before starting the gateway.
 `--validate` runs the startup parsing and validation path without starting the server, binds no listener ports, and starts no policy plugins or log writers.
 It exits zero on success, or non-zero with the error on stderr.
 Validation does not test provider connectivity or permissions.
+The `policy` filter's `config_path` is `/etc/praxis/policy.yaml`.
 
 Check: validation exits zero.
 
 [source,bash,subs="attributes+"]
 ----
 podman run --rm --platform linux/amd64 \
-  -v "$PWD/praxis-ai.yaml:/etc/praxis/praxis-ai.yaml:ro" \
+  -v "$PWD/praxis.yaml:/etc/praxis/praxis.yaml:ro" \
   -v "$PWD/policy.yaml:/etc/praxis/policy.yaml:ro" \
   ghcr.io/praxis-proxy/ai:{ai-version} \
-  --validate -c /etc/praxis/praxis-ai.yaml
+  --validate -c /etc/praxis/praxis.yaml
 ----
 // expect: exit 0
 
