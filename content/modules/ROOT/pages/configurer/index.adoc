@@ -27,7 +27,7 @@ The gateway then classifies traffic, selects backends, translates protocols, and
 
 Praxis AI is an AI gateway built on Praxis, a Rust framework for building proxy servers.
 Praxis supplies the proxy runtime, listeners, TLS, load balancing, and filter framework, and Praxis AI packages the AI-specific filters and server on top of it.
-Because both products use the same runtime project and filter model, the gateway behaves like the proxy, with AI filters placed in the same pipeline.
+Because both products share the Praxis runtime project and filter model, the gateway behaves like the proxy, with AI filters placed in the same pipeline.
 
 The AI filters classify requests by provider format, model, streaming mode, and tool composition, and they select backends by API format, model, or MCP tool name.
 They rewrite model names and translate provider APIs, including Anthropic Messages and OpenAI Responses clients served from Chat Completions-compatible backends.
