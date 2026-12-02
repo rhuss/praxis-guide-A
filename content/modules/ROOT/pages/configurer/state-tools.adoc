@@ -1,4 +1,429 @@
 = State, tools, and conversations
-:guide-no-sources:
 
-// STUB
+// Sources:
+// ai:docs/architecture/response-store.md:3-4
+// ai:docs/architecture/response-store.md:26-36
+// ai:docs/architecture/response-store.md:50-64
+// ai:docs/architecture/response-store.md:66-82
+// ai:docs/architecture/response-store.md:84-91
+// ai:docs/architecture/response-store.md:95-111
+// ai:docs/architecture/response-store.md:117-122
+// ai:docs/architecture/response-store.md:150-151
+// ai:docs/architecture/response-store.md:211-212
+// ai:docs/architecture/response-store.md:216-233
+// ai:docs/architecture/response-store.md:243-247
+// ai:docs/architecture/response-store.md:334-342
+// ai:docs/architecture/response-store.md:344-350
+// ai:docs/architecture/response-store.md:352-366
+// ai:docs/filters/agents/openai_responses_store.md:6
+// ai:docs/filters/agents/openai_responses_store.md:16-34
+// ai:docs/filters/agents/openai_responses_rehydrate.md:6
+// ai:docs/filters/agents/openai_conversations.md:6
+// ai:docs/filters/agents/openai_conversations.md:10
+// ai:docs/filters/agents/openai_conversations.md:12
+// ai:docs/filters/agents/openai_conversations.md:14
+// ai:docs/filters/agents/openai_conversations.md:21-34
+// ai:docs/filters/agents/openai_agentic_loop.md:10-14
+// ai:docs/filters/agents/openai_agentic_loop.md:20-21
+// ai:docs/filters/agents/openai_mcp_connector.md:6
+// ai:docs/filters/agents/openai_mcp_connector.md:10-14
+// ai:docs/filters/agents/openai_mcp_connector.md:37-42
+// ai:docs/filters/agents/mcp.md:6-8
+// ai:docs/filters/agents/mcp.md:12-24
+// ai:docs/filters/agents/mcp.md:39
+// ai:docs/filters/agents/mcp.md:54-62
+// ai:docs/filters/agents/a2a.md:6-10
+// ai:docs/filters/agents/a2a.md:24-34
+// ai:docs/architecture/agentic-protocols.md:27-31
+// ai:docs/architecture/agentic-protocols.md:131-132
+// ai:docs/architecture/agentic-protocols.md:184-194
+// ai:docs/architecture/agentic-protocols.md:247-249
+// ai:docs/architecture/agentic-protocols.md:293-295
+// ai:docs/features.md:31-33
+// ai:docs/features.md:80-89
+// ai:docs/features.md:100-118
+// ai:docs/guides/managed-responses.md:3-7
+// ai:docs/guides/managed-responses.md:39-42
+// ai:docs/guides/managed-responses.md:44-120
+// ai:docs/guides/managed-responses.md:132
+// ai:docs/guides/managed-responses.md:201-202
+// ai:docs/guides/managed-responses.md:211-224
+// ai:docs/guides/managed-responses.md:241-243
+// ai:examples/configs/openai/responses/response-store.yaml:44-47
+// praxis-ai-core:docs/operating/configuration.md:25-39
+
+State in the gateway is a set of switches, and each switch has its own build feature, storage location, execution host, and resource cost.
+Decide first who owns Responses state.
+Native forwarding needs no managed Responses feature and leaves state and hosted tools to the upstream.
+The gateway keeps state only when you compose the experimental managed filters.
+Adding `openai_responses_proxy` on its own is not enough.
+This page enables the response store, Conversations, the agentic loop, MCP, and A2A in a gateway configuration.
+The client-facing behavior is in xref:developer/conversation-state.adoc[Conversation state] and xref:developer/tools-and-agents.adoc[Tools and agent traffic]; this page configures the filters and states what each switch keeps and costs.
+
+== Build prerequisites
+
+Which filters exist in the running binary is decided at build time.
+The default `praxis-ai-proxy` build selects `full`, which currently contains `standard`, and excludes Responses, Conversations, their stores, and the agentic loop.
+Use the `{ai-experimental-image}` image, or build from source with `openai-all` and a store backend where state is stored.
+The `{ai-experimental-image}` image builds `full,openai-all,store-all`.
+`openai-all` enables the complete experimental OpenAI stack without choosing a database backend, so pair it with `store-sqlite`, `store-postgres`, or `store-all`.
+
+[cols="2,2,2",options="header"]
+|===
+| Switch | Build feature | Store backend
+
+| Response store
+| `store-sqlite`, `store-postgres`, or `store-all`
+| Required
+
+| Conversations
+| `openai-conversations`
+| Required
+
+| Agentic loop
+| `openai-agentic-loop`
+| Not by itself; approvals also need the store
+
+| Managed MCP connector
+| `openai-mcp-tools`
+| Required
+
+| MCP broker (`mcp`)
+| None
+| None
+
+| A2A (`a2a`)
+| None
+| None
+|===
+
+Build from source with the experimental OpenAI stack and SQLite:
+
+[source,bash]
+----
+cargo build -p praxis-ai-proxy --features openai-all,store-sqlite
+----
+
+[WARNING]
+====
+The upstream managed Responses guide calls its pipeline a single-owner loopback lab with no ingress authentication and warns against exposing it as a multi-tenant service without authenticated owner scoping.
+This page configures that lab-only pipeline and makes no claim beyond it.
+====
+
+== Enable the response store
+
+The response store gives Responses API responses durable persistence, so retrieval with `GET`, deletion with `DELETE`, and input-item pagination survive proxy restarts.
+A request is persistable when it is a POST in the Responses format with the store enabled.
+Add the entries below to your gateway configuration, and save the file as `state-tools.yaml` for the validation command.
+
+. Create a scratch directory for the SQLite files.
++
+[source,bash]
+----
+mkdir /tmp/praxis-managed-lab
+----
+. Assign the state owner and classify the request before the store.
++
+[source,yaml]
+----
+- filter: state_owner
+  mode: single_tenant
+  tenant_id: local-lab
+- filter: ai_operation
+- filter: openai_responses_request
+  on_invalid: reject
+----
++
+The `single_tenant` mode deliberately shares one owner and is not user isolation.
+. Add the store filter with its backend, connection URL, and both tables.
++
+[source,yaml]
+----
+- filter: openai_responses_store
+  backend: sqlite
+  database_url: "sqlite:///tmp/praxis-managed-lab/managed-lab.db?mode=rwc"
+  responses_table: openai_responses
+  conversations_table: openai_conversations
+----
+. Add rehydration when clients continue with `previous_response_id`.
++
+[source,yaml]
+----
+- filter: openai_responses_rehydrate
+----
+. In a container, point `database_url` at a writable state directory instead of the working directory and mount a volume there to keep the database across restarts.
+. Optionally enable retention with `ttl`, `sweep_interval`, and `sweep_batch_size`.
+
+Check: the configuration validates and the command exits zero.
+
+[source,bash,subs="attributes+"]
+----
+podman run --rm --platform linux/amd64 \
+  -v "$PWD/state-tools.yaml:/etc/praxis/state-tools.yaml:ro" \
+  ghcr.io/praxis-proxy/ai:{ai-experimental-image} \
+  --validate -c /etc/praxis/state-tools.yaml
+----
+// expect: exit 0
+
+A stored request reaches the gateway state only when it carries the store switch.
+Send a first request with `store: true`, then keep the response ID.
+
+Check: the gateway returns a stored response with an ID.
+
+[source,bash]
+----
+curl --fail-with-body http://127.0.0.1:8080/v1/responses \
+  -H 'content-type: application/json' \
+  -d '{"model":"<backend-model>","input":"Say hello","store":true}'
+----
+// expect: contains '"id"'
+
+=== Storage and execution boundaries
+
+SQLite is file-backed or in-memory, and a file-backed database must use local storage that supports WAL shared memory, not a network filesystem.
+Only PostgreSQL and file-backed SQLite survive a restart; an in-memory SQLite database uses a single-connection pool and is a transient database whose state is lost when its pool is replaced.
+Responses and Conversations share one pool when their effective backend configuration matches, Responses supplies the responses table, Conversations supplies the items table, and both must select the same conversations table.
+
+The server-owned provisioner creates pools eagerly, validates the selected backend, and turns aggregate store readiness ready only after every configured listener owns a live generation lease.
+A request-path filter resolves an owner-scoped handle from its listener registry and never constructs SQL pools.
+A terminal failure in the initial generation stops process startup with the backend diagnostic.
+The store persists the record synchronously in the response body phase, and the record is durable before the client sees the completed response.
+Store configuration reload is generation-based, and expanding an active in-memory SQLite Responses store into a combined Responses and Conversations topology requires a restart.
+
+Every read, write, and delete is scoped by `tenant_id`, `owner_issuer`, and `owner_subject`, and a lookup for a mismatched owner returns nothing.
+Single-tenant deployments use a `"default"` tenant sentinel and keep issuer and subject isolation.
+
+=== Resource boundary
+
+The filter declares `BodyMode::StreamBuffer` with a 64 MiB ceiling globally, and a listener with an agentic retained-payload budget can have a lower buffered response cap.
+When `pool` is omitted, sqlx defaults apply: `max_connections = 10`, `idle_timeout = 600s`, and `acquire_timeout = 30s`.
+`ttl` is measured from record creation, not last access, so activity does not extend retention, and it is not a storage-capacity guarantee.
+PostgreSQL address checks reject DNS hostnames, localhost, loopback, private, link-local, and unspecified addresses by default.
+`allow_private_database_url` opts in for development, but cloud metadata, unspecified, and multicast addresses stay blocked.
+
+== Enable Conversations
+
+The `openai_conversations` filter handles all `/v1/conversations` endpoints locally, serves matched requests from the owner-scoped store, and never forwards them upstream.
+Pass the returned Conversation ID in a later Responses request's `conversation` field, and completed input and output items append to that owner-scoped Conversation.
+
+. Keep `ai_operation` ahead of the filter in the same chain.
+. Place `openai_conversations` after `openai_responses_store` in the request chain.
++
+[source,yaml]
+----
+- filter: openai_conversations
+  backend: sqlite
+  database_url: "sqlite:///tmp/praxis-managed-lab/managed-lab.db?mode=rwc"
+  conversations_table: openai_conversations
+  items_table: openai_conversation_items
+----
+. Reuse the store's `database_url` and `conversations_table` so both filters share one pool.
+
+Check: the gateway creates a Conversation.
+
+[source,bash]
+----
+curl --fail-with-body http://127.0.0.1:8080/v1/conversations \
+  -H 'content-type: application/json' -d '{}'
+----
+// expect: exit 0
+
+=== Storage and execution boundaries
+
+For a completed JSON or SSE response, the gateway appends the request input and final output items, and incomplete or failed streams do not append a turn.
+Conversation CRUD needs no model call, so it works without an inference backend.
+The store and Conversations filters run before rehydration and inference, and in response order they run in reverse, so the conversation turn is appended before its successful response is stored.
+Local validation errors return OpenAI JSON 400, missing owner-scoped resources return 404, and storage failures return a generic JSON 500.
+
+=== Resource boundary
+
+Optional `rate_limit` admission reuses the core request limiter, and one budget covers all local operations.
+Admission runs after trusted owner resolution and before store access, failed CRUD requests consume capacity, and a pipeline rebuild creates fresh buckets.
+Request-body pre-read can run before admission, so the rate limit does not bound body-buffering memory or ingress bandwidth.
+Configure connection and request-body size limits separately.
+
+== Run the agentic loop
+
+`openai_agentic_loop` manages iteration bookkeeping and extracts tool calls from non-streaming response bodies.
+It evaluates loop control at end of stream and writes filter results for `iterative_request_router` transitions.
+It also extracts `tool_search_call` items into the request state so `openai_mcp_connector` can load deferred connectors on the next iteration.
+Enable Cargo feature `openai-agentic-loop`, which also enables `openai-responses` and the `experimental` marker.
+Default and `full` builds exclude the loop.
+
+. Add the loop inside the `iterative_request_router` inference step, before `openai_responses_proxy`.
+. Set the iteration bound and the continuation transition.
++
+[source,yaml]
+----
+- filter: iterative_request_router
+  initial_step: inference
+  max_iterations: 4
+  steps:
+    - name: inference
+      filters:
+        - filter: openai_stream_events
+        - filter: openai_agentic_loop
+          max_infer_iters: 3
+          max_retained_bytes: 67108864
+        - filter: openai_responses_proxy
+    on_result:
+      - filter: openai_agentic_loop
+        key: action
+        value: loop
+        next: inference
+      - default: true
+        done: true
+----
+. For approval resumes, configure `openai_responses_store` and `openai_responses_rehydrate` because pending approvals correlate through `previous_response_id`.
+
+=== Execution and storage boundaries
+
+The loop runs across inference rounds and hands each continuation decision to `iterative_request_router`.
+Pending approvals correlate through `previous_response_id`, so the pipeline needs `openai_responses_store` and `openai_responses_rehydrate`.
+Client function tools go back to the client to execute, and the managed path rejects `code_interpreter`, `background:true`, and non-null reusable `prompt` references.
+
+=== Resource boundary
+
+`max_infer_iters` accepts 1 to 100 and defaults to 10.
+When the iteration counter reaches the limit, the loop returns HTTP 508 Loop Detected.
+`max_retained_bytes` is valid from 4 KiB through 256 MiB, defaults to a non-disableable 64 MiB, and uses the smallest limit when several loop instances are reachable.
+It covers typed input, history restore, compaction, file and document expansion, store persistence, buffered and streaming output, translation, MCP dispatch, and hosted tools across inference rounds.
+The reserves can reject a request well below the configured ceiling.
+Initial budget overflow returns HTTP 413, buffered provider overflow returns HTTP 502, and a committed stream emits one SSE error on overflow.
+
+== Enable MCP
+
+MCP has two separate switches.
+The `mcp` protocol filter is always compiled with no feature flag.
+`openai_mcp_connector` runs MCP tools for the Responses agentic loop and needs the `openai-mcp-tools` feature and a store backend.
+MCP classification and brokering are separate capabilities from the managed Responses tool loop.
+
+=== Broker MCP traffic
+
+The `mcp` filter parses the JSON-RPC envelope and promotes the method, tool, resource, or prompt name, the JSON-RPC kind, the protocol version, and session presence.
+With a `servers` catalog it aggregates tool catalogs from several backend MCP servers and handles `tools/list`, `tools/call`, and the current-profile broker methods (`initialize`, `ping`, and `notifications/initialized`).
+
+. Declare each backend server cluster in top-level `clusters:` because the handshake chain references it.
+. Add the filter with its public path and static catalog.
++
+[source,yaml]
+----
+- filter: mcp
+  path: /mcp
+  max_body_bytes: 65536
+  servers:
+    - name: weather
+      cluster: weather-mcp
+      path: /mcp
+      tool_prefix: weather_
+      tools:
+        - name: get_weather
+          description: Get current weather
+----
+
+The default `current` profile is session-based, and `stateless` selects the alternate profile.
+In the current profile, `tools/call` returns JSON-RPC error `-32601` unless `backend_sessions` is configured.
+With `backend_sessions`, the broker runs the backend `initialize` and `notifications/initialized` handshake once per `(Mcp-Session-Id, server)` pair.
+It forwards the call with the backend session ID, and a backend `404` drops the mapping so the next call reinitializes.
+
+=== MCP storage, execution, and resource boundaries
+
+The backend session map lives in memory in one filter instance.
+It is capped by `max_sessions`, expires idle entries after `idle_timeout_ms`, and is not shared across broker replicas.
+The filter reads bodies with `BodyMode::StreamBuffer` and a configurable `max_body_bytes`, and promoted header and metadata values are limited to 256 bytes.
+
+=== Managed MCP tools
+
+`openai_mcp_connector` discovers and executes MCP tools for the Responses agentic loop.
+
+. Build with `openai-mcp-tools` and a store backend.
+. Configure the connector inside the inference step, before `openai_agentic_loop` and `openai_responses_proxy`, and keep `openai_stream_events` ahead of it for streamed requests.
++
+[source,yaml]
+----
+- filter: openai_mcp_connector
+  discovery_timeout_ms: 5000
+  max_calls_per_round: 4
+  max_parallel_calls: 2
+  max_result_bytes: 1048576
+  max_total_result_bytes: 4194304
+----
+
+`max_calls_per_round` is a hard cap on MCP calls processed from one model response and on `mcp_approval_response` items in one resume batch.
+It accepts 1 to 1024 and defaults to 32.
+`max_parallel_calls` ranges from 1 to 64 and defaults to 8.
+`max_result_bytes` defaults to 1 MiB with a minimum of 1 KiB, and `max_total_result_bytes` defaults to 8 MiB.
+For approval resumes, include the MCP declaration and configure `openai_responses_store` and `openai_responses_rehydrate`.
+
+== Enable A2A
+
+The `a2a` filter extracts A2A metadata from JSON-RPC request bodies.
+When `task_routing` is enabled, it captures task and context ownership from backend responses and routes follow-up requests to the backend that owns them.
+The filter is always compiled with no feature flag.
+
+. Add the filter and enable task routing.
++
+[source,yaml]
+----
+- filter: a2a
+  max_body_bytes: 65536
+  task_routing:
+    enabled: true
+    store: local
+    route_cluster_header: x-praxis-a2a-route-cluster
+    ttl_seconds: 3600
+    terminal_ttl_seconds: 300
+----
+
+=== Storage, execution, and resource boundaries
+
+Task-ID routes take precedence over context-ID routes, context routes always use `ttl_seconds`, and a completed task does not evict the context route.
+`ttl_seconds` must be greater than 0 and at most 2,592,000, and `terminal_ttl_seconds` can be 0 to remove a route immediately, up to the same maximum.
+Task routes live in an in-process `LocalTaskRouteStore` with TTL expiry: non-terminal tasks default to 3600 seconds and terminal tasks to 300 seconds.
+The filter reads bodies with `BodyMode::StreamBuffer` and a configurable `max_body_bytes`, and promoted values are limited to 256 bytes.
+
+== What each switch keeps and costs
+
+[cols="1,2,2,2",options="header"]
+|===
+| Switch | State location | Survives a proxy restart | Main resource bound
+
+| Response store
+| PostgreSQL or SQLite
+| Yes with PostgreSQL or file-backed SQLite; no with in-memory SQLite
+| 64 MiB buffered response ceiling; pool defaults to 10 connections
+
+| Conversations
+| The same store backend, in conversation item rows
+| Yes with a durable store backend
+| One rate-limit budget covers all local operations
+
+| Agentic loop
+| Request bookkeeping, handed to `iterative_request_router`
+| No
+| `max_infer_iters` 1 to 100, default 10; `max_retained_bytes` 4 KiB to 256 MiB, default 64 MiB
+
+| MCP broker (`mcp`)
+| In-memory session map in one filter instance
+| No
+| `max_body_bytes`; `max_sessions`; `idle_timeout_ms`; one replica
+
+| Managed MCP connector
+| Approval rows in the store; assignments in the request
+| Approvals with a durable store backend
+| `max_calls_per_round` default 32; `max_parallel_calls` default 8; result byte limits
+
+| A2A (`a2a`)
+| In-process `LocalTaskRouteStore`
+| No
+| `max_body_bytes`; `ttl_seconds`; `terminal_ttl_seconds`
+|===
+
+== Related pages
+
+* xref:./route-ai.adoc[Route AI requests to providers and models] selects the provider and the translation path that a managed pipeline extends.
+* xref:./configuration-model.adoc[The configuration model] covers validation, reload, and build features.
+* xref:developer/conversation-state.adoc[Conversation state] covers response and Conversation identifiers from the client side.
+* xref:developer/tools-and-agents.adoc[Tools and agent traffic] covers the client side of tool calls, MCP, and A2A.
+* xref:architecture/state-and-agents.adoc[State and agent traffic] describes which state outlives a request.
+* xref:admin/persistence.adoc[Persistence, retention, and recovery] covers store deployment, retention, and recovery.
