@@ -201,7 +201,7 @@ The operator creates the routing overlay `ConfigMap` once SWIM membership conver
 After the overlay converges, read each candidate's `stable_id` and use it as `candidate_id` in the provider gateway's `provider_route` configuration (`grid:docs/installation/existing-clusters.md:209-226`).
 The `stable_id` is a deterministic FNV-1a hash of `\{kind\}/\{name\}/\{site\}/\{cluster\}`, not the `InferenceProvider` metadata name (`grid:docs/installation/existing-clusters.md:215-217`).
 +
-Check: each candidate prints its name and stable ID.
+Check: each candidate prints its stable ID.
 +
 [source,bash]
 ----
@@ -235,13 +235,21 @@ helm upgrade grid-operator charts/grid-operator -n grid --reuse-values \
   --set grid.seeds='<other site SWIM> <hub SWIM>'
 ----
 
-Check: on every cluster, `SEEDS` lists the other sites' SWIM Service endpoints and `SITES` becomes nonzero (`grid:docs/installation/aws.md:226-237`).
+Check: on every cluster, `SEEDS` lists the other sites' SWIM Service endpoints (`grid:docs/installation/aws.md:226-237`).
 
 [source,bash]
 ----
-oc get gridnetworks -o custom-columns=NAME:.metadata.name,SEEDS:.spec.membership.swim.seeds,SITES:.status.connectedSites
+oc get gridnetworks -o custom-columns=NAME:.metadata.name,SEEDS:.spec.membership.swim.seeds
 ----
 // expect: not-contains "<none>"
+
+Check: the connected-site count becomes nonzero.
+
+[source,bash]
+----
+oc get gridnetworks -o jsonpath='{range .items[*]}{.status.connectedSites}{"\n"}{end}'
+----
+// expect: matches /[1-9]/
 
 == Enroll sites
 
@@ -314,7 +322,7 @@ The commands use `$CONTEXT`, the kubeconfig context of the site's cluster.
 +
 [source,bash]
 ----
-CONTEXT=<site-context>
+CONTEXT='<site-context>'
 printf '%s' 'your-token-value' \
   | kubectl create secret generic my-new-credential \
       --from-file=token=/dev/stdin \
