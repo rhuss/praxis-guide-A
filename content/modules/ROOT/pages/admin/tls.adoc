@@ -39,7 +39,7 @@
 
 Praxis uses TLS at two boundaries: a listener terminates TLS for clients, and a cluster connects to backends over TLS (`praxis-ai-core:docs/operating/tls.md:37-40`, `praxis-ai-core:docs/operating/tls.md:164-166`).
 Both the standalone proxy and the Praxis AI gateway configure those boundaries with Praxis core `tls` blocks, and the two images run different Praxis snapshots (`praxis:docs/operating/tls.md:37-41`, `praxis-ai-core:docs/operating/tls.md:37-40`).
-The choice follows the trust boundaries: clients may need TLS to the gateway, and the backend may need its own encrypted or authenticated leg.
+The choice follows the trust boundaries: clients may need TLS to the gateway, and the backend may need its own encrypted or authenticated leg (`praxis-ai-core:docs/operating/tls.md:37-40`, `praxis-ai-core:docs/operating/tls.md:164-166`).
 This page terminates TLS on a listener, sets the minimum protocol version, requires client certificates, verifies upstream certificates, and tests each leg of a chain.
 It ends with the TLS transport that carries provider and callout credentials.
 xref:../configurer/credentials.adoc[Provider credentials and secrets] configures those credentials.
@@ -95,11 +95,11 @@ Check: the TLS handshake completes and the proxy answers the request.
 +
 [source,bash]
 ----
-curl --fail-with-body https://localhost:8443/
+curl https://localhost:8443/
 ----
 // expect: exit 0
 +
-The example's test request uses the same command (`praxis-ai-core:examples/configs/protocols/tls-termination.yaml:10`).
+The example's test request uses the same request (`praxis-ai-core:examples/configs/protocols/tls-termination.yaml:10`).
 
 == Set the minimum TLS version
 
@@ -175,11 +175,11 @@ Check: the request that presents a client certificate completes.
 +
 [source,bash]
 ----
-curl --fail-with-body --cert client.pem --key client-key.pem --cacert ca.pem https://localhost:8443/
+curl --cert client.pem --key client-key.pem --cacert ca.pem https://localhost:8443/
 ----
 // expect: exit 0
 +
-The example states that connections without a client certificate are rejected at the TLS layer (`praxis-ai-core:examples/configs/protocols/tls-mtls-listener.yaml:3-5`), and its usage line runs this request (`praxis-ai-core:examples/configs/protocols/tls-mtls-listener.yaml:9-12`).
+The example states that connections without a client certificate are rejected at the TLS layer (`praxis-ai-core:examples/configs/protocols/tls-mtls-listener.yaml:3-5`), and its usage line runs the same request (`praxis-ai-core:examples/configs/protocols/tls-mtls-listener.yaml:9-12`).
 
 == Certificate selection, revocation, and rotation
 
@@ -274,7 +274,7 @@ curl --fail-with-body https://localhost:8443/
 ----
 // expect: exit 0
 +
-The example describes the flow as a terminated client TLS session and a new TLS session to the backend (`praxis-ai-core:examples/configs/protocols/tls-http-reencrypt.yaml:1-7`), and its usage line runs this request (`praxis-ai-core:examples/configs/protocols/tls-http-reencrypt.yaml:14`).
+The example describes the flow as a terminated client TLS session and a new TLS session to the backend (`praxis-ai-core:examples/configs/protocols/tls-http-reencrypt.yaml:1-7`), and its usage line runs the same request, with `--fail-with-body` added for the check (`praxis-ai-core:examples/configs/protocols/tls-http-reencrypt.yaml:14`).
 
 To present a client certificate to upstreams, add `client_cert` with `cert_path` and `key_path` to the cluster's `tls` block (`praxis-ai-core:examples/configs/protocols/tls-mtls-upstream.yaml:31-38`).
 The core TLS documentation points upstream mTLS at the mTLS examples (`praxis-ai-core:docs/operating/tls.md:175-176`).
@@ -311,7 +311,7 @@ curl --fail-with-body http://localhost:8080/
 ----
 // expect: exit 0
 +
-The example states that the backend requires mutual TLS (`praxis-ai-core:examples/configs/protocols/tls-mtls-upstream.yaml:1-8`), and its usage line runs this request (`praxis-ai-core:examples/configs/protocols/tls-mtls-upstream.yaml:11`).
+The example states that the backend requires mutual TLS (`praxis-ai-core:examples/configs/protocols/tls-mtls-upstream.yaml:1-8`), and its usage line runs the same request, with `--fail-with-body` added for the check (`praxis-ai-core:examples/configs/protocols/tls-mtls-upstream.yaml:11`).
 
 == Test a full mTLS chain
 
@@ -358,7 +358,7 @@ insecure_options:
   allow_tls_no_verify: true
 ----
 +
-This is the full mTLS example (`praxis-ai-core:examples/configs/protocols/tls-mtls-both.yaml:17-47`).
+This is the full mTLS example (`praxis-ai-core:examples/configs/protocols/tls-mtls-both.yaml:13-47`).
 
 . Send a request with the client certificate.
 +
@@ -370,7 +370,7 @@ curl --fail-with-body --cert client.pem --key client-key.pem --cacert ca.pem htt
 ----
 // expect: exit 0
 +
-The example's usage line runs this request (`praxis-ai-core:examples/configs/protocols/tls-mtls-both.yaml:11`).
+The example's usage line runs the same request, with `--fail-with-body` added for the check (`praxis-ai-core:examples/configs/protocols/tls-mtls-both.yaml:11`).
 
 == TLS for provider and callout credentials
 
