@@ -12,12 +12,14 @@
 // ai:docs/architecture/response-store.md:211-212
 // ai:docs/architecture/response-store.md:216-233
 // ai:docs/architecture/response-store.md:243-247
+// ai:docs/architecture/response-store.md:249-253
 // ai:docs/architecture/response-store.md:334-342
 // ai:docs/architecture/response-store.md:344-350
 // ai:docs/architecture/response-store.md:352-366
 // ai:docs/filters/agents/openai_responses_store.md:6
 // ai:docs/filters/agents/openai_responses_store.md:16-34
 // ai:docs/filters/agents/openai_responses_rehydrate.md:6
+// ai:docs/filters/apis/openai_tool_parse.md:6
 // ai:docs/filters/agents/openai_conversations.md:6
 // ai:docs/filters/agents/openai_conversations.md:10
 // ai:docs/filters/agents/openai_conversations.md:12
@@ -34,6 +36,20 @@
 // ai:docs/filters/agents/mcp.md:54-62
 // ai:docs/filters/agents/a2a.md:6-10
 // ai:docs/filters/agents/a2a.md:24-34
+// ai:docs/filters/core/state_owner.md:6,10
+// ai:docs/getting-started/quickstart.md:59-89
+// ai:docs/guides/managed-responses.md:3-7
+// ai:docs/guides/managed-responses.md:15-18
+// ai:docs/guides/managed-responses.md:21-24
+// ai:docs/guides/managed-responses.md:26-31
+// ai:docs/guides/managed-responses.md:39-42
+// ai:docs/guides/managed-responses.md:44-120
+// ai:docs/guides/managed-responses.md:132
+// ai:docs/guides/managed-responses.md:140-148
+// ai:docs/guides/managed-responses.md:201-202
+// ai:docs/guides/managed-responses.md:203-204
+// ai:docs/guides/managed-responses.md:211-224
+// ai:docs/guides/managed-responses.md:241-243
 // ai:docs/architecture/agentic-protocols.md:27-31
 // ai:docs/architecture/agentic-protocols.md:131-132
 // ai:docs/architecture/agentic-protocols.md:184-194
@@ -41,15 +57,10 @@
 // ai:docs/architecture/agentic-protocols.md:293-295
 // ai:docs/features.md:31-33
 // ai:docs/features.md:80-89
+// ai:docs/features.md:92
 // ai:docs/features.md:100-118
-// ai:docs/guides/managed-responses.md:3-7
-// ai:docs/guides/managed-responses.md:39-42
-// ai:docs/guides/managed-responses.md:44-120
-// ai:docs/guides/managed-responses.md:132
-// ai:docs/guides/managed-responses.md:201-202
-// ai:docs/guides/managed-responses.md:211-224
-// ai:docs/guides/managed-responses.md:241-243
 // ai:examples/configs/openai/responses/response-store.yaml:44-47
+// ai:examples/configs/mcp-session-broker.yaml:35-40
 // praxis-ai-core:docs/operating/configuration.md:25-39
 
 State in the gateway is a set of switches, and each switch has its own build feature, storage location, execution host, and resource cost.
@@ -114,7 +125,9 @@ This page configures that lab-only pipeline and makes no claim beyond it.
 
 The response store gives Responses API responses durable persistence, so retrieval with `GET`, deletion with `DELETE`, and input-item pagination survive proxy restarts.
 A request is persistable when it is a POST in the Responses format with the store enabled.
-Add the entries below to your gateway configuration, and save the file as `state-tools.yaml` for the validation command.
+The listings below are filter fragments.
+Add them to one listener chain in your gateway configuration, with a listener and a native inference backend, and save the file as `state-tools.yaml` for the validation and start commands.
+The request checks later in this section need a native `/v1/responses` backend that serves `<backend-model>` and returns complete Responses objects; a Chat-only backend needs a different adapter chain.
 
 . Create a scratch directory for the SQLite files.
 +
@@ -132,9 +145,11 @@ mkdir /tmp/praxis-managed-lab
 - filter: ai_operation
 - filter: openai_responses_request
   on_invalid: reject
+- filter: openai_tool_parse
 ----
 +
 The `single_tenant` mode deliberately shares one owner and is not user isolation.
+`openai_tool_parse` classifies tool declarations and results ahead of the store and the agentic filters.
 . Add the store filter with its backend, connection URL, and both tables.
 +
 [source,yaml]
@@ -164,6 +179,26 @@ podman run --rm --platform linux/amd64 \
   --validate -c /etc/praxis/state-tools.yaml
 ----
 // expect: exit 0
+
+. Start the gateway with the configuration, publishing port 8080 on loopback and mounting the scratch directory so the SQLite file survives container restarts.
++
+[source,bash,subs="attributes+"]
+----
+podman run -d --name praxis-ai --platform linux/amd64 \
+  -p 127.0.0.1:8080:8080 \
+  -v "$PWD/state-tools.yaml:/etc/praxis/state-tools.yaml:ro" \
+  -v /tmp/praxis-managed-lab:/tmp/praxis-managed-lab \
+  ghcr.io/praxis-proxy/ai:{ai-experimental-image} \
+  -c /etc/praxis/state-tools.yaml
+----
++
+Check: the gateway container is running.
++
+[source,bash]
+----
+podman inspect --format '{{.State.Running}}' praxis-ai
+----
+// expect: contains "true"
 
 A stored request reaches the gateway state only when it carries the store switch.
 Send a first request with `store: true`, then keep the response ID.
@@ -226,7 +261,7 @@ Check: the gateway creates a Conversation.
 curl --fail-with-body http://127.0.0.1:8080/v1/conversations \
   -H 'content-type: application/json' -d '{}'
 ----
-// expect: exit 0
+// expect: contains '"id"'
 
 === Storage and execution boundaries
 
@@ -304,6 +339,14 @@ The `mcp` filter parses the JSON-RPC envelope and promotes the method, tool, res
 With a `servers` catalog it aggregates tool catalogs from several backend MCP servers and handles `tools/list`, `tools/call`, and the current-profile broker methods (`initialize`, `ping`, and `notifications/initialized`).
 
 . Declare each backend server cluster in top-level `clusters:` because the handshake chain references it.
++
+[source,yaml]
+----
+clusters:
+  - name: weather-mcp
+    endpoints:
+      - "127.0.0.1:8001"
+----
 . Add the filter with its public path and static catalog.
 +
 [source,yaml]
@@ -396,7 +439,7 @@ The filter reads bodies with `BodyMode::StreamBuffer` and a configurable `max_bo
 | Conversations
 | The same store backend, in conversation item rows
 | Yes with a durable store backend
-| One rate-limit budget covers all local operations
+| Optional `rate_limit`: one budget covers all local operations
 
 | Agentic loop
 | Request bookkeeping, handed to `iterative_request_router`
@@ -409,7 +452,7 @@ The filter reads bodies with `BodyMode::StreamBuffer` and a configurable `max_bo
 | `max_body_bytes`; `max_sessions`; `idle_timeout_ms`; one replica
 
 | Managed MCP connector
-| Approval rows in the store; assignments in the request
+| Approval rows in the store; assignments resolved on re-entry
 | Approvals with a durable store backend
 | `max_calls_per_round` default 32; `max_parallel_calls` default 8; result byte limits
 
