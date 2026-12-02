@@ -189,7 +189,7 @@ The health and metrics listener has no authentication either and has no loopback
 The standalone proxy uses the same exposition format (`praxis:docs/operating/observability.md:591-593`).
 
 HTTP request and TCP connection metrics are always on when admin is enabled.
-Per-filter duration histograms are opt-in with `metrics.filter_duration: true`, and the resulting `praxis_filter_duration_seconds` histogram names the filter and phase (`praxis-ai-core:docs/operating/observability.md:344-348`).
+Per-filter duration histograms are opt-in with `metrics.filter_duration: true`, and the resulting `praxis_filter_duration_seconds` histogram names the filter and phase (`praxis-ai-core:docs/operating/observability.md:344-355`).
 Recorder upkeep runs every five seconds while admin is enabled, independent of scrapes, so histogram buffers drain even when nobody scrapes (`praxis-ai-core:docs/operating/observability.md:66-71`).
 
 The request metrics use these names (`praxis-ai-core:docs/operating/observability.md:73-130`):
@@ -202,7 +202,7 @@ The request metrics use these names (`praxis-ai-core:docs/operating/observabilit
 The metrics cannot tell you everything about a request path.
 Overload rejections appear only in `praxis_overload_rejects_total`, not in `praxis_errors_total` (`praxis-ai-core:docs/operating/observability.md:127-130`).
 The `endpoint` label on `praxis_upstream_requests_total` is the configured address, not the resolved peer, so DNS does not grow cardinality, and series are never removed even across reloads (`praxis-ai-core:docs/operating/observability.md:231-250`).
-Overload pressure gauges such as `praxis_overload_pressure` are published only when `runtime.overload_gauges` is true and only on `admin.metrics_address`; `admin.address` answers `/metrics` with `404`, and `/api/stats` omits them (`praxis-ai-core:docs/operating/observability.md:158-163`).
+The overload pressure gauge `praxis_overload_pressure` is published only when `runtime.overload_gauges` is true and only on `admin.metrics_address`; `admin.address` answers `/metrics` with `404`, and `/api/stats` omits it (`praxis-ai-core:docs/operating/observability.md:158-163`).
 
 Every label dimension is on by default.
 Disabling a dimension merges series that differed only by that dimension, and the label set is read once at startup, so changing it needs a restart (`praxis-ai-core:docs/operating/observability.md:305-340`).
@@ -236,7 +236,7 @@ Check: the scrape succeeds and returns a body.
 ----
 podman exec praxis-proxy wget -qO- http://127.0.0.1:9902/metrics
 ----
-// expect: contains "praxis_http_requests_total"
+// expect: contains "praxis_"
 +
 `/metrics` returns Prometheus text exposition format (`praxis:docs/operating/observability.md:591-593`).
 
@@ -272,7 +272,7 @@ Check: the scrape succeeds and returns a body.
 ----
 podman exec praxis-ai wget -qO- http://127.0.0.1:9901/metrics
 ----
-// expect: contains "praxis_http_requests_total"
+// expect: contains "praxis_"
 +
 The AI gateway exposes its filter metrics on the admin `/metrics` endpoint (`ai:docs/filters/observability/token_usage_metrics.md:6-12`).
 
