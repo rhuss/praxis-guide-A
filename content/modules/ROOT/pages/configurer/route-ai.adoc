@@ -21,6 +21,7 @@
 // ai:docs/filters/routing/intelligent_route.md:651-659
 // ai:docs/filters/routing/intelligent_route.md:700-704
 // ai:docs/filters/routing/provider_route.md:6
+// ai:docs/filters/routing/provider_route.md:16-31
 // ai:docs/filters/routing/provider_route.md:10
 // ai:docs/filters/routing/provider_route.md:18-22
 // ai:docs/filters/routing/provider_route.md:29-30
@@ -28,6 +29,9 @@
 // ai:docs/filters/apis/openai_responses_model_rewrite.md:14
 // ai:docs/filters/apis/openai_responses_model_rewrite.md:16
 // ai:docs/filters/apis/openai_responses_model_rewrite.md:26
+// ai:docs/filters/apis/openai_responses_model_rewrite.md:20-27
+// ai:docs/filters/apis/openai_responses_request.md:32
+// ai:examples/configs/openai/responses/codex-http-chat-translation.yaml:64-99
 // ai:docs/filters/apis/openai_responses_to_chat_completions.md:6
 // ai:docs/filters/apis/openai_responses_to_chat_completions.md:10
 // ai:docs/filters/apis/openai_responses_to_chat_completions.md:12
@@ -54,7 +58,7 @@
 
 The gateway selects a provider backend for every AI request, and the configuration decides which one.
 Two decisions stay separate: a routing filter sets the destination cluster, and the `load_balancer` picks one endpoint inside that cluster and owns health checks and retries.
-The filters on this page choose a cluster by API format, model, or MCP tool name.
+The routing filters on this page choose a cluster by API format, model, or MCP tool name.
 None of them converts the protocol; a route that needs a different wire format adds a translator filter.
 
 == The cluster and endpoint split
@@ -63,7 +67,7 @@ None of them converts the protocol; a route that needs a different wire format a
 Configure upstream addresses, TLS, connection handling, and endpoint selection in the downstream `load_balancer`.
 A candidate is one offer to serve a model or tool through a named cluster; the selector picks a candidate, and the load balancer picks an endpoint in that cluster.
 `model_to_provider` follows the same split: an exact model and path select the mapping's `upstream` cluster, and a following `load_balancer` owns endpoint selection, health checks, and retries.
-Do not combine a routing selector with a competing `router` before the same `load_balancer`.
+Do not combine `model_to_provider` with a competing `router` before the same `load_balancer`.
 
 Pick one filter to own routing.
 A static model alias needs no provider registry, while a dynamic provider catalog does.
@@ -125,6 +129,14 @@ Unmapped models and paths keep their body unchanged and use `fallback_upstream` 
 
 . Write the model mapping and its clusters to `model-to-provider.yaml`.
 +
+Check: the file exists.
++
+[source,bash]
+----
+test -f model-to-provider.yaml
+----
+// expect: exit 0
++
 [source,yaml]
 ----
 listeners:
@@ -179,22 +191,22 @@ A request for a mapped model reaches the first backend with the rewritten target
 A request for an unmapped model keeps its model string and reaches the fallback backend.
 The response carries the target model unless a provider response adapter restores the public ID.
 
-[source,bash]
-----
-curl --fail-with-body http://127.0.0.1:8080/v1/messages \
-  -H 'content-type: application/json' \
-  -H 'anthropic-version: 2023-06-01' \
-  -d '{"model":"claude-sonnet-4-5","max_tokens":64,"messages":[{"role":"user","content":"Hello"}]}'
-----
-
 == Translate to a Chat Completions backend
 
 A translated route lets a client keep its API while the gateway converts the request to another wire format.
-The Responses translator consumes the classification and state produced by `openai_responses_request`, converts create requests to Chat Completions, and converts finite Chat responses back to Responses resources.
+The Responses translator consumes the classification and state produced by `openai_responses_request`, converts create requests to Chat Completions, and converts finite successful Chat responses back to Responses resources.
 The translator converts streaming Chat Completions SSE responses incrementally.
 `path_rewrite` then changes the upstream endpoint from `/v1/responses` to `/v1/chat/completions`.
 
 . Write the translation chain to `responses-to-chat.yaml`.
++
+Check: the file exists.
++
+[source,bash]
+----
+test -f responses-to-chat.yaml
+----
+// expect: exit 0
 +
 [source,yaml]
 ----

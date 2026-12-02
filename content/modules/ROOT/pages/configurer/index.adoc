@@ -68,7 +68,7 @@ The platform administrator owns deployment, TLS, scaling, and the lifecycle of a
 The gateway pages start from the standard Praxis AI {ai-version} image.
 Three parts of this section need more than that image:
 
-* The translated route on xref:./route-ai.adoc[Route AI requests to providers and models] needs the experimental image.
+* The translated Responses route on xref:./route-ai.adoc[Route AI requests to providers and models] needs the experimental image.
 * xref:./state-tools.adoc[State, tools, and conversations] needs the experimental image and a store backend.
 * The token ceilings and token rate limits on xref:./controls.adoc[Controls: guardrails, limits, metering] are experimental opt-in filters that need a source build with the matching features.
 
