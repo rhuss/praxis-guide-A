@@ -1,4 +1,487 @@
 = Filter selection catalog
-:guide-no-sources:
 
-// STUB
+// Sources:
+// praxis-ai-core:docs/filters/README.md:5-7
+// praxis-ai-core:docs/filters/README.md:117-123
+// praxis-ai-core:docs/filters/README.md:177-184
+// praxis-ai-core:docs/filters/README.md:693-700
+// praxis-ai-core:docs/filters/reference.md:8-15
+// praxis-ai-core:docs/filters/reference.md:17-25
+// praxis-ai-core:docs/filters/reference.md:27-39
+// praxis-ai-core:docs/filters/reference.md:41-57
+// praxis-ai-core:docs/filters/reference.md:59-66
+// praxis-ai-core:docs/filters/reference.md:68-79
+// praxis-ai-core:docs/filters/http/traffic_management/sticky_sessions.md:3-10
+// praxis-ai-core:docs/filters/http/traffic_management/load_balancer.md:33,62
+// praxis-ai-core:docs/filters/http/transformation/grpc_status.md:3-10
+// praxis-ai-core:docs/filters/http/security/ip_acl.md:8-12
+// praxis-ai-core:docs/operating/build-features.md:126-159
+// praxis-ai-core:docs/operating/build-features.md:186-188
+// praxis:docs/filters/reference.md:8-15
+// praxis:docs/filters/reference.md:27-39
+// praxis:docs/filters/reference.md:41-57
+// praxis:docs/filters/reference.md:59-66
+// praxis:docs/filters/reference.md:68-79
+// praxis:docs/operating/build-features.md:8-15
+// praxis:docs/operating/build-features.md:145-177
+// praxis:docs/operating/build-features.md:179-184
+// praxis:docs/operating/build-features.md:254-274
+// ai:docs/filters/README.md:3-6
+// ai:docs/filters/README.md:10-25
+// ai:docs/filters/README.md:42-47
+// ai:docs/filters/reference.md:12
+// ai:docs/filters/reference.md:33
+// ai:docs/filters/reference.md:48-58
+// ai:docs/filters/reference.md:60-71
+// ai:docs/filters/reference.md:73-94
+// ai:docs/filters/reference.md:96
+// ai:docs/filters/reference.md:108
+// ai:docs/features.md:78-89
+// ai:docs/features.md:100-113
+// ai:docs/features.md:118-125
+// ai:docs/developing/release.md:135-142
+// ai:docs/developing/release.md:250
+// ai:docs/filters/control/token_rate_limit.md:8-12
+// ai:docs/filters/control/ai_guardrails.md:8-10
+// ai:docs/filters/agents/openai_agentic_loop.md:8-10
+// ai:docs/filters/agents/mcp.md:6-8
+// ai:docs/filters/agents/openai_web_search_dispatch.md:6-10
+// ai:docs/filters/routing/provider_route.md:8-10
+// ai:Cargo.toml:128
+// ai:server/Cargo.toml:25-27
+// ai:server/Cargo.toml:59
+// ai:server/Cargo.toml:70
+// ai:server/Cargo.toml:75-79
+// ai:server/Cargo.toml:103-106
+// ai:apis/Cargo.toml:109-114
+
+A filter inspects or transforms traffic at one point in the request and response lifecycle.
+The pipeline calls each filter in order on requests and in reverse on responses.
+This catalog groups the filters a gateway configurer chooses between by the task they serve and states which build carries each one.
+It covers the routing, transformation, security, and observability filters of Praxis core, plus the routing, control, and agent filters of Praxis AI.
+Pipelining and routing stay separate: a filter chain decides what processing a request receives, and the `router` filter selects an upstream cluster at request time.
+Every filter belongs to exactly one protocol level, so an HTTP listener accepts HTTP and TCP filters while a TCP listener accepts only TCP filters.
+
+== How to read the build column
+
+The two products ship a standard image, and the two images carry different filter sets.
+
+* **Standard proxy**: the standalone Praxis {praxis-version} image, built from the default Praxis features.
+* **Standard AI**: the Praxis AI {ai-version} image, built with `full`, which contains `standard`.
+* **Experimental AI**: the {ai-experimental-image} image, built with `full,openai-all,store-all`; it adds the experimental OpenAI groups and the SQLite and PostgreSQL store backends, but no other experimental filters.
+* **Source build**: no published image carries the filter; build the binary with the named Cargo feature.
+
+A configuration that names a filter the binary was not built with fails at startup with an unknown filter type error.
+
+The standalone proxy and the AI gateway embed different Praxis snapshots, so a core filter can be documented slightly differently in each.
+Check the reference for the binary you run before copying a field name, and see xref:./tune-traffic.adoc[Tune traffic behavior] for the difference in the traffic filters.
+
+NOTE: The core reference also groups payload-processing filters: `compression`, `grpc_web`, `json_body`, `json_body_field`, and `json_rpc`.
+The AI reference groups its remaining filters under client APIs and translation, provider adapters and credentials, observability and usage, and core building blocks.
+Those categories are outside this catalog.
+
+== Route to a backend
+
+Routing selects a cluster, and load balancing selects an endpoint inside it.
+Keep the two decisions separate: a routing filter sets the cluster, then `load_balancer` picks an endpoint and owns health checks and retries inside that cluster.
+
+[cols="2,4,3,3",options="header"]
+|===
+| Filter | Purpose | Build | In this guide
+
+| `router`
+| Routes requests to clusters based on path prefix and host header.
+| Standard proxy and AI
+| xref:./route-http.adoc[Route HTTP traffic]
+
+| `load_balancer`
+| Selects an upstream endpoint using the cluster's configured strategy.
+| Standard proxy and AI
+| xref:./route-http.adoc[Route HTTP traffic], xref:./tune-traffic.adoc[Tune traffic behavior]
+
+| `endpoint_selector`
+| Selects an upstream endpoint from a trusted mutation source.
+| Standard proxy and AI
+| xref:./tune-traffic.adoc[Tune traffic behavior]
+
+| `static_response`
+| Returns a fixed response without contacting any upstream.
+| Standard proxy and AI
+| xref:./route-http.adoc[Route HTTP traffic]
+
+| `redirect`
+| Returns a redirect response without contacting any upstream.
+| Standard proxy and AI
+|
+
+| `sticky_sessions`
+| Pins a client to an endpoint through a cookie, a request header, or a learned upstream session cookie.
+| Standard proxy and AI
+|
+|===
+
+== Classify requests for routing
+
+A classifier publishes a fact that a routing filter or a branch chain reads.
+The iterative router is the exception in this group: it runs named step pipelines instead of publishing a small fact.
+
+[cols="2,4,3,3",options="header"]
+|===
+| Filter | Purpose | Build | In this guide
+
+| `grpc_detection`
+| Detects the gRPC variant from the request `content-type` header and records it for branch-chain routing and observability.
+| Standard proxy and AI
+|
+
+| `grpc_timeout`
+| Honours the `grpc-timeout` request header as a real deadline.
+| Standard proxy and AI
+|
+
+| `head_classifier`
+| Classifies a request from its head and promotes the matched class as a reserved, client-unspoofable `x-praxis-head-class` header.
+| Standard proxy and AI
+|
+
+| `iterative_request_router`
+| Runs a bounded loop of sub-requests through named step pipelines.
+| Standard AI; source build for the proxy with `iterative-request-router`
+| xref:./state-tools.adoc[State, tools, and conversations]
+|===
+
+== Bound and protect traffic
+
+These filters bound latency, consecutive failures, and request rate.
+
+[cols="2,4,3,3",options="header"]
+|===
+| Filter | Purpose | Build | In this guide
+
+| `timeout`
+| Enforces a maximum end-to-end latency from request receipt to response headers.
+| Standard proxy and AI
+| xref:./tune-traffic.adoc[Tune traffic behavior]
+
+| `circuit_breaker`
+| Rejects requests to clusters whose circuit is open.
+| Standard proxy and AI
+| xref:./tune-traffic.adoc[Tune traffic behavior]
+
+| `rate_limit`
+| Keeps a token bucket and rejects excess traffic with 429.
+| Standard proxy and AI
+| xref:./tune-traffic.adoc[Tune traffic behavior]
+|===
+
+== Transform requests and responses
+
+Transformation filters change headers, the request URL, or the shape of a proxy-generated error.
+`path_rewrite` and `url_rewrite` set a rewritten path, and the router checks it before the original URI.
+
+[cols="2,4,3,3",options="header"]
+|===
+| Filter | Purpose | Build | In this guide
+
+| `headers`
+| Adds, sets, or removes headers on upstream requests and downstream responses.
+| Standard proxy and AI
+| xref:./route-http.adoc[Route HTTP traffic]
+
+| `path_rewrite`
+| Rewrites the request path before forwarding to the upstream.
+| Standard proxy and AI
+| xref:./route-ai.adoc[Route AI requests]
+
+| `url_rewrite`
+| Rewrites request URLs using regex substitution and query parameter manipulation before the request reaches upstream.
+| Standard proxy and AI
+| xref:architecture/routing-and-backends.adoc[Routing and backend selection]
+
+| `grpc_status`
+| Answers proxy-generated errors in the shape gRPC clients expect.
+| Standard proxy and AI
+|
+|===
+
+== Secure the request path
+
+Security filters authenticate callers, authorize the request, strip or add trusted headers, and reject content that matches a rule.
+The core `guardrails` filter matches strings, regexes, and PII in headers and bodies; the AI `ai_guardrails` filter calls an external provider and is listed under the AI controls.
+
+[cols="2,4,3,3",options="header"]
+|===
+| Filter | Purpose | Build | In this guide
+
+| `policy`
+| Embeds the Praxis Policy Engine in-process for authentication, authorization, identity delegation, and data controls.
+| Standard proxy and AI, with Policy Engine {praxis-ppe-version} in the proxy and {ai-ppe-version} in the AI image
+| xref:./policy-model.adoc[The policy model and a first policy]
+
+| `basic_auth`
+| Authenticates an HTTP Basic credential under RFC 7617.
+| Standard AI; source build for the proxy with `basic-auth-filter`
+| xref:developer/authenticate.adoc[Authenticate clients and callers]
+
+| `credential_injection`
+| Injects per-cluster API credentials into upstream requests.
+| Standard proxy and AI
+| xref:./credentials.adoc[Provider credentials and secrets]
+
+| `cors`
+| Validates origins, handles preflight requests, and injects response headers.
+| Standard proxy and AI
+|
+
+| `csrf`
+| Validates request origins against a trusted allowlist.
+| Standard proxy and AI
+|
+
+| `forwarded_headers`
+| Injects `X-Forwarded-For`, `X-Forwarded-Proto`, and `X-Forwarded-Host` into upstream requests.
+| Standard proxy and AI
+| xref:architecture/life-of-a-request.adoc[Life of a request]
+
+| `guardrails`
+| Rejects requests matching string, regex, or PII rules against headers or body content.
+| Standard proxy and AI
+|
+
+| `ip_acl`
+| Allows or denies requests by client IP address.
+| Standard proxy and AI
+|
+
+| `peer_identity_trust`
+| Validates that the downstream mTLS peer identity matches a configured trusted peer.
+| Standard AI; source build for the proxy with `spiffe`
+| xref:./route-ai.adoc[Route AI requests]
+|===
+
+== Observe traffic
+
+Observability filters record a request, give it a correlation ID, propagate trace context, or ship an event to another service.
+They do not change routing or the request body.
+
+[cols="2,4,3,3",options="header"]
+|===
+| Filter | Purpose | Build | In this guide
+
+| `access_log`
+| Logs structured access records for each request and response.
+| Standard proxy and AI; the syslog sink needs `access-log-syslog`
+| xref:developer/troubleshoot.adoc[Troubleshoot requests]
+
+| `request_id`
+| Ensures every request carries a correlation ID.
+| Standard proxy and AI
+| xref:developer/troubleshoot.adoc[Troubleshoot requests]
+
+| `trace_context`
+| Propagates W3C Trace Context and `x-request-id` correlation.
+| Standard proxy and AI
+| xref:developer/troubleshoot.adoc[Troubleshoot requests]
+
+| `cloud_events`
+| Generates structured CloudEvents and ships them to a configured HTTP endpoint.
+| Source build with `cloud-events-filter`
+|
+|===
+
+== TCP-level filters
+
+A TCP listener accepts only TCP filters.
+These filters run on connection events and cannot read HTTP headers.
+
+[cols="2,4,3,3",options="header"]
+|===
+| Filter | Purpose | Build | In this guide
+
+| `sni_router`
+| Routes TCP connections by SNI hostname.
+| Standard proxy and AI
+|
+
+| `tcp_load_balancer`
+| Selects an upstream TCP endpoint using the cluster's configured strategy.
+| Standard proxy and AI
+| xref:./tune-traffic.adoc[Tune traffic behavior]
+
+| `tcp_access_log`
+| Logs TCP connection events.
+| Standard proxy and AI
+|
+|===
+
+== Route AI requests
+
+AI routing promotes a model or tool name and selects a cluster, and a following `load_balancer` selects the endpoint.
+Core `credential_injection` and AI `credential_inject` have different owners and configuration formats, so choose the one that matches the selected cluster or the selected provider profile.
+
+[cols="2,4,3,3",options="header"]
+|===
+| Filter | Purpose | Build | In this guide
+
+| `intelligent_route`
+| Selects an upstream cluster from a site or capability descriptor by inference model name or MCP tool name.
+| Standard AI
+| xref:./route-ai.adoc[Route AI requests]
+
+| `llmisvc_model_provider_resolver`
+| Rewrites a publisher-ID body `model` value to the short model name for LLMISvc and KServe routing.
+| Standard AI
+|
+
+| `model_to_header`
+| Promotes the JSON `model` field from the request body to a request header.
+| Standard AI
+| xref:./route-ai.adoc[Route AI requests]
+
+| `model_to_provider`
+| Maps stable client-facing model IDs to existing upstream clusters and provider-specific target models.
+| Standard AI
+| xref:./route-ai.adoc[Route AI requests]
+
+| `provider_route`
+| Maps an authenticated intelligent routing selection to a private backend cluster inside a provider.
+| Standard AI, with `peer_identity_trust` earlier in the chain
+| xref:./route-ai.adoc[Route AI requests], xref:./credentials.adoc[Provider credentials and secrets]
+|===
+
+== Control AI traffic
+
+AI controls screen content, guard identity headers, bound token use, track in-flight work, and check balances.
+The experimental controls in this table are not part of either published image and need a source build.
+
+[cols="2,4,3,3",options="header"]
+|===
+| Filter | Purpose | Build | In this guide
+
+| `ai_guardrails`
+| Calls an external AI guardrail provider to evaluate request and response bodies.
+| Standard AI
+| xref:./controls.adoc[Controls: guardrails, limits, metering]
+
+| `external_metering`
+| Checks a balance before the request and reports token usage after the response.
+| Standard AI
+| xref:./controls.adoc[Controls: guardrails, limits, metering]
+
+| `identity_header_guard`
+| Captures headers matching a configured prefix into metadata and removes them from the upstream request.
+| Standard AI
+| xref:./controls.adoc[Controls: guardrails, limits, metering], xref:./credentials.adoc[Provider credentials and secrets]
+
+| `inflight_tracker`
+| Tracks live request counts and reserved tokens per model.
+| Source build with `inflight-tracker-filter`
+|
+
+| `token_ceiling`
+| Rejects a provider-bound request whose estimated body or requested output exceeds a configured limit.
+| Source build with `token-ceiling-filter`
+| xref:./controls.adoc[Controls: guardrails, limits, metering]
+
+| `token_rate_limit`
+| Reserves an estimated token cost at admission and reconciles it against actual usage after the response.
+| Source build with `token-rate-limit-filter`
+| xref:./controls.adoc[Controls: guardrails, limits, metering], xref:./tune-traffic.adoc[Tune traffic behavior]
+|===
+
+== Agents, tools, and state
+
+Agent filters route MCP and A2A traffic, manage Responses and Conversations state, and execute gateway-owned tools.
+The experimental image carries the OpenAI state and tool groups, while the broker and protocol classifiers are in the standard AI image.
+
+[cols="2,4,3,3",options="header"]
+|===
+| Filter | Purpose | Build | In this guide
+
+| `a2a`
+| Extracts A2A protocol metadata from JSON-RPC bodies and promotes it for routing.
+| Standard AI
+| xref:./state-tools.adoc[State, tools, and conversations], xref:developer/tools-and-agents.adoc[Tools and agent traffic]
+
+| `anthropic_mcp_connector`
+| Executes the Anthropic Messages MCP connector for non-Anthropic backends.
+| Source build with `anthropic-mcp-connector-filter`
+|
+
+| `anthropic_web_search`
+| Executes server-owned `WebSearch` tool calls in an Anthropic Messages loop.
+| Standard AI
+|
+
+| `mcp`
+| Extracts MCP metadata from JSON-RPC bodies and brokers MCP tool catalog operations.
+| Standard AI
+| xref:./state-tools.adoc[State, tools, and conversations], xref:developer/tools-and-agents.adoc[Tools and agent traffic]
+
+| `mcp_broker_backend`
+| Selects the broker-staged backend cluster for an MCP handshake subrequest.
+| Standard AI
+| xref:./state-tools.adoc[State, tools, and conversations]
+
+| `openai_agentic_loop`
+| Controls the agentic loop for the Responses API pipeline.
+| Experimental AI
+| xref:./state-tools.adoc[State, tools, and conversations], xref:developer/conversation-state.adoc[Conversation state]
+
+| `openai_conversations`
+| Handles all `/v1/conversations` endpoints locally.
+| Experimental AI
+| xref:./state-tools.adoc[State, tools, and conversations], xref:developer/conversation-state.adoc[Conversation state]
+
+| `openai_doc_extract`
+| Converts `input_file` content parts to `input_text` for backends without native support.
+| Experimental AI
+|
+
+| `openai_file_resolve`
+| Resolves `file_id` and `file_url` references and inlines the content in the provider-native field.
+| Experimental AI
+|
+
+| `openai_file_search_dispatch`
+| Dispatches the loop owner's pending file-search assignments against a vector store API compatible backend.
+| Experimental AI
+|
+
+| `openai_mcp_connector`
+| Discovers and executes MCP tools for the Responses agentic loop.
+| Experimental AI
+| xref:./state-tools.adoc[State, tools, and conversations], xref:developer/tools-and-agents.adoc[Tools and agent traffic]
+
+| `openai_responses_compact`
+| Summarizes conversation history when the token count exceeds a configured threshold.
+| Experimental AI
+|
+
+| `openai_responses_proxy`
+| Rebuilds the request body from Responses state when present.
+| Experimental AI
+| xref:./state-tools.adoc[State, tools, and conversations]
+
+| `openai_responses_rehydrate`
+| Validates `previous_response_id` and populates Responses state with the stored history.
+| Experimental AI
+| xref:./state-tools.adoc[State, tools, and conversations], xref:developer/conversation-state.adoc[Conversation state]
+
+| `openai_responses_store`
+| Persists Responses API responses to the configured response store backend.
+| Experimental AI
+| xref:./state-tools.adoc[State, tools, and conversations], xref:developer/conversation-state.adoc[Conversation state]
+
+| `openai_web_search_dispatch`
+| Executes model-driven web search calls in the agentic loop.
+| Experimental AI
+|
+|===
+
+== Where to go next
+
+* xref:./route-http.adoc[Route HTTP traffic] builds the router and load-balancer pipeline this catalog selects from.
+* xref:./route-ai.adoc[Route AI requests] chooses among the AI routing filters.
+* xref:./controls.adoc[Controls: guardrails, limits, metering] configures the AI control filters.
+* xref:./state-tools.adoc[State, tools, and conversations] configures the agent, tool, and state filters.
