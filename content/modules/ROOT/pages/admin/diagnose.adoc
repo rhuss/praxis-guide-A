@@ -38,6 +38,8 @@
 // ai:docs/operations/README.md:17-20
 // ai:docs/operations/README.md:50-68
 // ai:docs/features.md:80-83
+// ai:docs/features.md:100-118
+// ai:docs/architecture/responses-retained-payload.md:233-239
 // ai:docs/architecture/response-store.md:77-82
 // ai:docs/architecture/response-store.md:93-111
 // ai:docs/architecture/response-store.md:130-139
@@ -51,7 +53,9 @@
 // ai:apis/src/openai/responses/store/filter.rs:1649-1652
 // policy:docs/content/auditing.md:19
 // policy:docs/content/auditing.md:27-40
+// policy:docs/content/auditing.md:21-25
 // policy:docs/content/auditing.md:325-345
+// policy:docs/content/auditing.md:362-367
 
 A failed request can stop at the client connection, the listener, a filter, the Praxis Policy Engine (PPE), an upstream backend, a state store, or the database behind the store.
 This page starts from the symptom the client reports and moves down those layers, using the management API, the health and metrics listener, process and access logs, and deployment state.
@@ -63,7 +67,7 @@ The gateway checks use the `praxis-ai` container, the health and metrics listene
 The deployment page's chain does not bind the management API or add the observability filters.
 Set `admin.address: "127.0.0.1:9900"` in the configuration, add `request_id` before `access_log` in the listener chain, and restart the container.
 The management API is served only when `admin.address` is set, and the `admin` section binds at startup, so adding or changing it needs a restart (`praxis-ai-core:docs/operating/configuration.md:93`, `praxis-ai-core:docs/operating/configuration.md:135-138`).
-The state and storage sections need the `{ai-experimental-image}` image or a source build with `openai-all` and a store backend (`ai:docs/features.md:80-83`).
+The state and storage sections need the `{ai-experimental-image}` image or a source build with `openai-all` and a store backend (`ai:docs/features.md:100-118`).
 The health and metrics listener serves `/healthy`, `/ready`, and `/metrics`, and the management API serves `/api/pipelines`, `/api/stats`, and `/api/log-level` (`praxis-ai-core:docs/operating/configuration.md:140-143`).
 
 == Capture the symptom before you change anything
@@ -72,7 +76,6 @@ Record the status line, the error body, the request ID, and the method, path, an
 The access log writes one structured record per completed request, and its default fields include `method`, `path`, `client_ip`, `status`, `duration_ms`, `cluster`, `upstream`, and `request_id` (`praxis-ai-core:docs/operating/observability.md:459-487`).
 The `request_id` filter reads, generates, and forwards a correlation header (`praxis-ai-core:docs/filters/http/observability/request_id.md:4-12`), so the value the client holds locates the gateway record.
 Record whether the request streamed and whether the client received a terminal event, because an HTTP `200` alone does not prove that a stream completed (`ai:docs/operations/README.md:60`).
-The status and body shapes themselves are on xref:../developer/troubleshoot.adoc[Troubleshoot your request path].
 
 . Read the access log record for the request ID.
 +
@@ -341,7 +344,7 @@ Place `policy` before `path_rewrite`, `url_rewrite`, and header-rewriting filter
 On a policy with MCP entity routes, the protocol classifier must publish metadata before `policy` evaluates the body, or the default `require_protocol_metadata: true` rejects the request (`praxis-ai-core:docs/filters/http/security/policy.md:114`).
 
 Policy decision and effect records are off until configured, and a verdict that was reached is emitted once per invocation, including a request denied before the pipeline starts (`policy:docs/content/auditing.md:19`, `policy:docs/content/auditing.md:27-40`).
-When auditing is configured, read the decision records from the audit sink and use their span identifiers to tie them to the gateway log (`policy:docs/content/auditing.md:325-345`).
+When auditing is configured, read the decision records from the audit sink (`policy:docs/content/auditing.md:21-25`) and use `span.trace_id` and `span_id` to join the trace a collector exports (`policy:docs/content/auditing.md:325-345`, `policy:docs/content/auditing.md:362-367`).
 
 == Backend layer: did an upstream answer?
 
@@ -382,7 +385,7 @@ An unreachable upstream returns `502`, and connection timeouts are configured pe
 
 . Read readiness with cluster counts.
 +
-Check: the response reports cluster totals, and `admin.verbose` adds per-cluster detail.
+Check: the response reports replica status, with cluster totals when health checks are active.
 +
 [source,bash]
 ----
@@ -531,12 +534,12 @@ A dropped foreground stream may interrupt the request, and nothing keeps generat
 
 == Storage layer: the backend behind the store
 
-If the store backend is unreachable, the schema is older than the binary, or the database file is not on durable local storage, the gateway either does not start or loses records that were already reported as stored.
+If the store backend is unreachable, the schema is older than the binary, or the database file is not on durable local storage, the gateway either does not start or cannot persist responses the client completes (`ai:docs/architecture/responses-retained-payload.md:233-239`).
 The checks below use the persistence container from xref:./persistence.adoc[Persistence, retention, and recovery].
 
-. Check that the process started and provisioning completed.
+. Check that the process started.
 +
-Check: the container is running and readiness answers.
+Check: the container is running.
 +
 [source,bash]
 ----
@@ -562,7 +565,7 @@ A relative `database_url` resolves against the working directory, which is the r
 
 . Check the pool defaults against the database.
 +
-Check: the store pool uses the documented defaults and readiness still answers.
+Check: readiness still answers.
 +
 [source,bash]
 ----
