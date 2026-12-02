@@ -126,6 +126,11 @@ rules:
       - 'experimental'
       - 'fallback'
       - 'xref:\.\./reference/api-paths\.adoc'
+  - glob: content/modules/ROOT/pages/configurer/credentials.adoc
+    require:
+      - '\[WARNING\]'
+      - 'Secret'
+      - 'xref:\.\./admin/tls\.adoc'
   - glob: content/modules/ROOT/pages/**/*.adoc
     forbid:
       - '\bdocker\s+(run|pull|network|rm|exec)\b'
