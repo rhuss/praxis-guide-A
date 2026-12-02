@@ -1,4 +1,378 @@
 = Route HTTP traffic with the proxy
-:guide-no-sources:
 
-// STUB
+// Sources:
+// praxis:docs/operating/configuration.md:3-8
+// praxis:docs/operating/configuration.md:10-21
+// praxis:docs/operating/configuration.md:24-42
+// praxis:docs/operating/configuration.md:167-177
+// praxis:docs/filters/http/traffic_management/router.md:6
+// praxis:docs/filters/http/traffic_management/router.md:10-16
+// praxis:docs/filters/http/traffic_management/router.md:24-29
+// praxis:docs/filters/http/traffic_management/router.md:56-63
+// praxis:crates/filter/src/builtins/http/traffic_management/router/mod.rs:149-151
+// praxis:crates/filter/src/builtins/http/traffic_management/router/mod.rs:357-363
+// praxis:docs/filters/http/traffic_management/load_balancer.md:6
+// praxis:docs/filters/http/traffic_management/load_balancer.md:10
+// praxis:docs/filters/http/traffic_management/load_balancer.md:18
+// praxis:docs/filters/http/traffic_management/load_balancer.md:26-28
+// praxis:docs/filters/http/traffic_management/load_balancer.md:44
+// praxis:docs/filters/http/traffic_management/load_balancer.md:59
+// praxis:docs/filters/http/traffic_management/load_balancer.md:81-89
+// praxis:docs/filters/http/traffic_management/static_response.md:6
+// praxis:docs/filters/http/traffic_management/static_response.md:10
+// praxis:docs/filters/http/traffic_management/static_response.md:14-20
+// praxis:docs/filters/http/traffic_management/static_response.md:24-28
+// praxis:docs/filters/http/transformation/headers.md:6
+// praxis:docs/filters/http/transformation/headers.md:10-25
+// praxis:docs/filters/http/transformation/headers.md:29-47
+// praxis:docs/filters/README.md:555-563
+// praxis:docs/filters/README.md:622-631
+// praxis:docs/operating/security-hardening.md:37-54
+// praxis:docs/operating/security-hardening.md:70-71
+// praxis:docs/developing/getting-started.md:185-193
+// praxis:docs/developing/getting-started.md:215
+// praxis:examples/configs/traffic-management/trusted-private-endpoints.yaml:1-35
+// praxis:examples/configs/traffic-management/round-robin.yaml:15-33
+// praxis:examples/configs/traffic-management/static-response.yaml:1-6
+// praxis:examples/configs/pipeline/conditional-filters.yaml:64-68
+// praxis:docs/release.md:107-122
+// praxis:docs/release.md:205-219
+// praxis:.github/workflows/release.yaml:290,363-373
+// praxis:Containerfile:75-90
+
+xref:../overview/first-run.adoc[First run] sends one request through a minimal proxy to a single backend.
+A configuration for real traffic adds a route table with several paths and a pool of backends behind one cluster.
+It also needs a local response for status checks and header rules that apply to every proxied request.
+This page builds that configuration for the standalone Praxis proxy and runs it with `podman`.
+
+== What the pipeline does
+
+The `router` filter routes requests to clusters by path prefix and host header, and a route can also restrict the match with request headers.
+A route sets exactly one of `path` for an exact match or `path_prefix` for a prefix match, and the longest matching prefix wins.
+A `path_prefix` matches on segment boundaries, so `/api` matches `/api`, `/api/`, and `/api/v1` but not `/apikeys`.
+Routes are ordered by specificity, with exact paths before a shorter catch-all prefix.
+A route without `host` matches any host, and header restrictions use AND semantics with case-sensitive matching.
+The router writes the selected cluster and does not pick an endpoint or forward the request.
+
+The `load_balancer` filter reads that cluster and selects one endpoint from it using the cluster's configured strategy.
+The default strategy is `round_robin`, which cycles through the endpoints in order and respects their weights.
+Other strategies include `least_connections`, which picks the endpoint with the fewest active in-flight requests, and `p2c`, which samples two random endpoints and picks the less loaded one.
+`random` picks a uniformly random endpoint weighted by endpoint weight.
+`consistent_hash` hashes a configurable request header, or the URI path when the header is absent, to pin requests to a stable endpoint.
+`maglev` hashes the same inputs through a Maglev lookup table for even distribution with minimal disruption when endpoints change.
+
+`static_response` returns a fixed response without contacting an upstream.
+That makes it the right tool for a health check, a status endpoint, or a stub route that must answer before a backend exists.
+Because it is a filter, a `conditions` block limits it to the paths it should answer.
+
+The `headers` filter adds, sets, or removes headers on the upstream request and on the downstream response.
+`request_add` appends a header, `request_set` overwrites an existing one, and `request_remove` deletes one.
+The `response_*` fields do the same on the response.
+
+== Before you start
+
+The commands run the released standalone proxy image under `podman`.
+The image is built for `linux/amd64`, so every `podman run` keeps `--platform linux/amd64`.
+The image entrypoint runs `praxis -c /etc/praxis/config.yaml`, so each container loads the configuration mounted at that path.
+xref:../overview/first-run.adoc[First run] pulls the image and explains the platform requirement.
+
+[NOTE]
+====
+The published image is built for `linux/amd64`.
+On another host architecture, configure AMD64 emulation in the container runtime and keep `--platform linux/amd64`.
+====
+
+Confirm the image is present for `linux/amd64`.
+
+Check: the image reports `linux/amd64`.
+
+[source,bash,subs="attributes+"]
+----
+podman image inspect --format '{{.Os}}/{{.Architecture}}' ghcr.io/praxis-proxy/praxis:{praxis-version}
+----
+// expect: contains "linux/amd64"
+
+Create a network for the proxy and its backends.
+
+Check: the network name comes back.
+
+[source,bash]
+----
+podman network create praxis-net
+podman network inspect praxis-net --format '{{.Name}}'
+----
+// expect: contains "praxis-net"
+
+== Write the backends
+
+The example runs three backends from the same image: two in the `web` pool and one in the `api` pool.
+Each backend answers every request with a fixed body, which makes the routing visible in the response.
+
+. Write one backend configuration per container.
++
+[source,bash]
+----
+for name in web-1 web-2 api-1; do
+  cat > "$name.yaml" <<EOF
+listeners:
+  - name: backend
+    address: "0.0.0.0:3000"
+    filter_chains: [backend]
+
+filter_chains:
+  - name: backend
+    filters:
+      - filter: static_response
+        status: 200
+        body: "hello from $name"
+EOF
+done
+----
++
+Check: three configuration files exist.
++
+[source,bash]
+----
+ls -1 web-1.yaml web-2.yaml api-1.yaml
+----
+// expect: lines == 3
+
+. Start the three backends on the network, each with its container name as the network alias.
++
+[source,bash,subs="attributes+"]
+----
+for name in web-1 web-2 api-1; do
+  podman run -d --name "$name" --platform linux/amd64 \
+    --network praxis-net --network-alias "$name" \
+    -v "$PWD/$name.yaml:/etc/praxis/config.yaml:ro,Z" \
+    ghcr.io/praxis-proxy/praxis:{praxis-version}
+done
+----
++
+Check: all three containers are running.
++
+[source,bash]
+----
+podman inspect --format '{{.State.Running}}' web-1 web-2 api-1
+----
+// expect: lines == 3 and not-contains "false"
+
+== Write the proxy configuration
+
+The proxy configuration has one listener and one chain.
+The chain applies the header rules and answers `/status` itself.
+It routes `/legacy` to the `legacy` cluster, `/api/` to the `api` cluster, and everything else to the `web` cluster, then lets the load balancer pick an endpoint.
+The exact `/legacy` route selects its own cluster.
+It reuses the `api-1` backend here so the example needs only three containers; point it at your legacy service in a real configuration.
+
+. Write the proxy configuration to `praxis.yaml`.
++
+[source,yaml]
+----
+admin:
+  metrics_address: "127.0.0.1:9902"
+
+listeners:
+  - name: proxy
+    address: "0.0.0.0:8080"
+    filter_chains:
+      - main
+
+filter_chains:
+  - name: main
+    filters:
+      - filter: headers
+        request_add:
+          - name: X-Forwarded-By
+            value: praxis
+        request_remove:
+          - X-Internal-Debug
+        response_set:
+          - name: Server
+            value: praxis
+
+      - filter: static_response
+        conditions:
+          - when:
+              path: "/status"
+        status: 200
+        headers:
+          - name: Content-Type
+            value: application/json
+        body: '{"status":"ok"}'
+
+      - filter: router
+        routes:
+          - path: "/legacy"
+            cluster: legacy
+          - path_prefix: "/api/"
+            cluster: api
+          - path_prefix: "/"
+            cluster: web
+
+      - filter: load_balancer
+        clusters:
+          - name: web
+            endpoints:
+              - "web-1:3000"
+              - "web-2:3000"
+            trusted_private_endpoints:
+              - web-1
+              - web-2
+          - name: api
+            endpoints:
+              - "api-1:3000"
+            trusted_private_endpoints:
+              - api-1
+          - name: legacy
+            endpoints:
+              - "api-1:3000"
+            trusted_private_endpoints:
+              - api-1
+----
+
+. Validate the configuration on the backend network.
++
+Check: the configuration validates and the command exits zero.
++
+[source,bash,subs="attributes+"]
+----
+podman run --rm --platform linux/amd64 --network praxis-net \
+  -v "$PWD/praxis.yaml:/etc/praxis/config.yaml:ro,Z" \
+  ghcr.io/praxis-proxy/praxis:{praxis-version} --validate
+----
+// expect: exit 0
+
+. Start the proxy, publishing port 8080 on loopback.
++
+[source,bash,subs="attributes+"]
+----
+podman run -d --name praxis-proxy --platform linux/amd64 \
+  --network praxis-net -p 127.0.0.1:8080:8080 \
+  -v "$PWD/praxis.yaml:/etc/praxis/config.yaml:ro,Z" \
+  ghcr.io/praxis-proxy/praxis:{praxis-version}
+----
++
+Check: the health endpoint answers with ok.
++
+[source,bash]
+----
+podman exec praxis-proxy wget -qO- http://127.0.0.1:9902/healthy
+----
+// expect: contains '"status":"ok"'
+
+[NOTE]
+====
+The health endpoint answers once the server is accepting connections.
+If the first check fails immediately after start, wait a few seconds and run it again.
+====
+
+== Send requests
+
+The request now crosses the proxy and one of the three backends, selected by the route table and the load balancer.
+
+. Request the local status route.
++
+Check: the proxy answers with its own body and does not contact a backend.
++
+[source,bash]
+----
+curl -s http://127.0.0.1:8080/status
+----
+// expect: contains '"status":"ok"'
+
+. Request the API prefix route.
++
+Check: the API backend answers.
++
+[source,bash]
+----
+curl -s http://127.0.0.1:8080/api/v1/items
+----
+// expect: contains "hello from api-1"
+
+. Request the exact legacy path.
++
+Check: the legacy cluster's backend answers.
++
+[source,bash]
+----
+curl -s http://127.0.0.1:8080/legacy
+----
+// expect: contains "hello from api-1"
+
+. Send four requests to the catch-all route.
++
+Check: round robin reaches both web backends.
++
+[source,bash]
+----
+for i in 1 2 3 4; do
+  curl -s http://127.0.0.1:8080/
+  echo
+done
+----
+// expect: contains "hello from web-1" and contains "hello from web-2"
+
+. Read the response headers set by the `headers` filter.
++
+Check: the downstream response carries the configured `Server` header.
++
+[source,bash]
+----
+curl -s -D - -o /dev/null http://127.0.0.1:8080/api/v1/items
+----
+// expect: contains "Server: praxis"
+
+== Several backends and endpoint selection
+
+A cluster's `endpoints` list holds the backends the load balancer chooses from.
+An entry is either a plain `"host:port"` string or an object with `address` and `weight`.
+The default weight is `1`, and weights are relative: higher values receive proportionally more traffic.
+The `web` cluster lists two endpoints, so `round_robin` alternates between them across requests.
+Set the strategy per cluster with `load_balancer_strategy`; the default is `round_robin`.
+
+== When a static response is the right tool
+
+`static_response` returns a fixed body and status without contacting an upstream.
+Use it for a status or health endpoint, a welcome page, or a stub route that must answer before a backend exists.
+Attach it to a `conditions` block so it only handles its own paths; without a condition it answers every request in the chain.
+`status` is required and accepts 200 through 599, and `headers` cannot set framing or hop-by-hop headers such as `content-length` or `transfer-encoding`, because the proxy owns response framing.
+
+== Private upstreams
+
+The backends are container hostnames, and on the container network they resolve to private addresses.
+Praxis refuses upstream hostnames that resolve to private or reserved addresses at connection time, as an SSRF guard.
+The `web`, `api`, and `legacy` clusters therefore list their endpoint hostnames in `trusted_private_endpoints`.
+That field relaxes the check only for the listed hosts, and only to RFC 1918 and IPv6 unique-local addresses; loopback, link-local, and cloud metadata stay refused.
+Listing a hostname trusts whoever controls its DNS with those ranges, so keep the list to names you control.
+
+[WARNING]
+====
+`insecure_options.allow_private_upstreams` opens private and reserved addresses for every upstream, not just the listed hosts.
+Use it only as a development convenience when a per-cluster exception does not fit.
+The upstream guidance prefers `trusted_private_endpoints` over this global switch.
+The flag applies to addresses a hostname resolves to at runtime; `allow_private_endpoints` gates literal `host:port` entries at configuration time.
+====
+
+== Clean up
+
+Remove the containers and the network when you are done.
+
+Check: neither the containers nor the network remains.
+
+[source,bash]
+----
+podman rm -f praxis-proxy web-1 web-2 api-1
+podman network rm praxis-net
+podman ps -a --filter name=praxis-proxy --format '{{.Names}}'
+podman network ls --filter name=praxis-net --format '{{.Name}}'
+----
+// expect: not-contains "praxis-proxy" and not-contains "praxis-net"
+
+== Where to go next
+
+xref:../overview/first-run.adoc[First run] builds the minimal proxy this page extends.
+xref:./configuration-model.adoc[The configuration model] places listeners, chains, filters, and clusters in the wider file.
+xref:./route-ai.adoc[Route AI requests to providers and models] selects AI provider clusters by API format, model, or tool name.
+xref:../architecture/routing-and-backends.adoc[Routing and backend selection] explains health checks, retries, and the strategies behind endpoint selection.
