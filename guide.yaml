@@ -38,6 +38,10 @@ sections:
 
 rigor: standard
 
+pages:
+  enabled: true
+  url: https://rhuss.github.io/praxis-guide/
+
 internal:
   enabled: false
   confidential_terms: []
