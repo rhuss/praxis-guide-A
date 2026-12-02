@@ -23,8 +23,11 @@
 // praxis-ai-core:docs/operating/configuration.md:143
 // praxis-ai-core:docs/operating/configuration.md:158-161
 // praxis-ai-core:tests/integration/fixtures/llm-policy.yaml:45-49
-// praxis-ai-core:Cargo.toml:122-132
+// praxis-ai-core:Cargo.toml:74
 // praxis:Cargo.toml:77
+// ai:Cargo.toml:123-125,132
+// ai:server/Cargo.toml:25-35
+// ai:filters/Cargo.toml:16-34
 // ai:docs/getting-started/quickstart.md:61-79
 // policy:docs/content/configuration.md:3-5
 // policy:docs/content/configuration.md:7-12
@@ -49,7 +52,7 @@
 
 The `policy` filter embeds the Praxis Policy Engine (PPE) and runs it in process on the request path.
 The engine runs as linked Rust crates, so every decision happens inside the gateway process that carries the request.
-This page covers the AI gateway, whose build forwards the engine at Policy Engine {policy-version}.
+This page covers the AI gateway, whose build carries Policy Engine {ai-ppe-version} from the {policy-version} release line.
 The standalone Praxis proxy embeds Policy Engine {praxis-ppe-version}, so the document on this page does not describe that artifact.
 The AI gateway must already be running; xref:admin/deploy-gateway.adoc[Deploy the AI gateway] covers that deployment.
 For how the filter fits the wider request path, see xref:../architecture/policy-evaluation.adoc[Policy evaluation].
@@ -147,7 +150,8 @@ When the admin API is bound, `GET /api/pipelines` returns each listener's resolv
 == Authorize one model route
 
 To admit one model while every other model stays denied, declare an `llm:` route for that model and a rule that requires an authenticated caller.
-The standard AI gateway build forwards the engine on by default, and the default build selects the builtin plugin set.
+The rule needs an identity plugin that can resolve `authenticated`; xref:./policy-identity.adoc[Identity, trust boundaries, and delegation] configures it.
+The standard AI gateway build enables `policy-engine`, which selects the RustCrypto backend and every stable builtin, named explicitly so the experimental Limitador rate limiter stays out.
 
 . Add the `policy` filter to a listener's filter chain and point it at a policy document.
 +
@@ -164,6 +168,14 @@ filter_chains:
       - filter: policy
         config_path: /etc/praxis/policy.yaml
 ----
++
+Check: the gateway configuration names the policy filter.
++
+[source,bash]
+----
+rg -q 'filter: policy' praxis.yaml
+----
+// expect: exit 0
 
 . Write the policy document with one route and one rule.
 +
@@ -183,7 +195,7 @@ Check: the policy document exists.
 test -f policy.yaml
 ----
 // expect: exit 0
-
++
 `require(authenticated)` denies unless the caller is authenticated.
 `authenticated` is one of the attributes that a verified identity contributes, and an identity plugin resolves the subject and roles before policy runs.
 The rule therefore denies a request that carries no resolved identity.
