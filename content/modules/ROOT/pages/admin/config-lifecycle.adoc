@@ -190,14 +190,6 @@ Check: the response shows the new body.
 curl --fail-with-body http://127.0.0.1:8080/
 ----
 // expect: contains "after reload"
-. Stop the container.
-+
-[source,bash]
-----
-podman stop praxis
-----
-+
-Delete the working directory when you no longer need it.
 
 On a deployed instance, use the path and container name of that instance and keep the rest of the sequence.
 Mount the directory that holds the configuration, not the single file.
@@ -209,10 +201,12 @@ Use the AI image, pass the mounted configuration path with `-c`, and read the sa
 
 [source,bash,subs="attributes+"]
 ----
-podman run -d --rm --name praxis-ai -p 127.0.0.1:8080:8080 \
+podman run -d --rm --name praxis-ai -p 127.0.0.1:8081:8080 \
   -v "$PWD/config:/etc/praxis:ro" \
   ghcr.io/praxis-proxy/ai:{ai-version} -c /etc/praxis/config.yaml
 ----
++
+The gateway publishes 8081 because the proxy still holds 8080.
 
 == What reloads, what needs a restart, what is rejected
 
@@ -244,7 +238,7 @@ These changes need a restart and are logged as a warning:
 These changes are rejected, the reload fails, and nothing changes:
 
 * a protocol change from HTTP to TCP or back on an existing listener, because its handler runs only filters of the protocol it started with
-* grouped TCP listeners, which share upstream, cluster, and timeouts, whose `filter_chains` or `max_connections` disagree (`praxis-ai-core:docs/operating/configuration.md:100-101`)
+* grouped TCP listeners (same upstream, cluster, and timeouts) whose `filter_chains` or `max_connections` disagree (`praxis-ai-core:docs/operating/configuration.md:100-101`)
 * a change to a bound TCP listener's `upstream`, `cluster`, `tcp_session_timeout_ms`, or `tcp_max_duration_secs`, removal of a bound TCP listener, or a change to `insecure_options.allow_private_upstreams` while TCP listeners exist
 * a change to a bound HTTP listener's `forward_proxy` block on a forward-proxy build, including adding or removing it, removal of a bound listener that has one, or a change to `insecure_options.allow_private_upstreams` while a bound listener has an enabled block
 
@@ -370,6 +364,18 @@ Neither admin listener has authentication.
 The admin API must bind to a loopback address; any other address is a validation error unless `insecure_options.allow_public_admin: true` is set.
 The health and metrics listener has no loopback check, so bind it to a specific interface and limit access with network controls.
 ====
+
+== Clean up
+
+. Stop the proxy and gateway containers.
++
+[source,bash]
+----
+podman stop praxis praxis-ai
+----
++
+Both containers run with `--rm`, so stopping them removes them.
+Delete the working directories when you no longer need them.
 
 == Where to go next
 
