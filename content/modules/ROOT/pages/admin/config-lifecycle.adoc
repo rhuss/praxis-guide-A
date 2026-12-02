@@ -197,6 +197,7 @@ Replacing a file swaps its inode, and a container that bind-mounts the single fi
 On SELinux hosts, use `:ro,z` on both mounts so both containers can read the directory.
 
 The gateway runs the same watcher, so the sequence is the same.
+Use `praxis-ai` and host port 8081 in place of `praxis` and 8080 in the request and log checks.
 Use the AI image, pass the mounted configuration path with `-c`, and read the same log lines.
 
 [source,bash,subs="attributes+"]
@@ -375,7 +376,7 @@ podman stop praxis praxis-ai
 ----
 +
 Both containers run with `--rm`, so stopping them removes them.
-Delete the working directories when you no longer need them.
+Delete the working directory when you no longer need it.
 
 == Where to go next
 
