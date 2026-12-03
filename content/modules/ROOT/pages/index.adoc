@@ -44,7 +44,7 @@ The gateway also removes the caller credential and sets the provider one, so the
 
 Four cases make that concrete:
 
-* Your client speaks the Responses API, but a model you need is served only through Chat Completions; the gateway converts requests and streaming responses back to Responses.
+* Your client speaks the Responses API, but a model you need is served only through Chat Completions; the gateway converts the Responses request to Chat Completions and translates the streaming Chat Completions response back to the Responses shape.
 * Your applications should not hold provider keys, so the gateway keeps the key and injects it upstream.
 * You need per-model or per-tool authorization without deploying a sidecar, so the policy filter runs in the gateway process.
 * Gateways in several clusters need to choose among providers across sites, so the optional AI Grid Network prepares that provider routing state.
