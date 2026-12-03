@@ -23,6 +23,7 @@
 // policy:README.md:19-31
 // grid:README.md:3-10
 // grid:README.md:44-46
+// grid:docs/architecture/overview.md:3-6
 // grid:docs/architecture/overview.md:3-17
 // grid:docs/architecture/routing.md:888-891
 // grid:docs/architecture/routing.md:906-914
@@ -41,12 +42,12 @@ Praxis AI is the AI gateway for those cases.
 Clients keep their API shape while the gateway classifies each request, selects a provider, translates the protocol when it has to, and applies policy in the same process (`ai:README.md:9-13`, `ai:README.md:41-52`, `praxis-ai-core:docs/filters/http/security/policy.md:34`).
 The gateway also removes the caller credential and sets the provider one, so the client sends no provider credential (`ai:docs/filters/providers/credential_inject.md:6-10`).
 
-Three cases make that concrete:
+Four cases make that concrete:
 
-* A Responses client reaches a Chat Completions backend, and the gateway converts requests and streaming responses back to the Responses shape (`ai:docs/filters/apis/openai_responses_to_chat_completions.md:6-14`).
-* The gateway holds the provider key and injects it upstream, so the client sends no provider credential (`ai:docs/filters/providers/credential_inject.md:6-10`).
-* The policy filter runs in the gateway process, so authorization for a model or tool call stays on the request path (`praxis-ai-core:docs/filters/http/security/policy.md:34`).
-* Gateways in several Kubernetes clusters can select among providers across sites through the optional AI Grid Network, a control plane that shares provider routing state across clusters (`grid:README.md:3-10`).
+* Your client speaks the Responses API, but a model you need is served only through Chat Completions; the gateway converts requests and streaming responses back to Responses (`ai:docs/filters/apis/openai_responses_to_chat_completions.md:6-14`).
+* Your applications should not hold provider keys, so the gateway keeps the key and injects it upstream (`ai:docs/filters/providers/credential_inject.md:6-10`).
+* You need per-model or per-tool authorization without deploying a sidecar, so the policy filter runs in the gateway process (`praxis-ai-core:docs/filters/http/security/policy.md:34`).
+* Gateways in several clusters need to choose among providers across sites, so the optional AI Grid Network prepares that provider routing state (`grid:docs/architecture/overview.md:3-6`).
 
 This guide takes you from a first proxied request to an AI gateway whose model and tool calls are protected by policy, on artifacts you run yourself.
 
@@ -66,8 +67,7 @@ Start at xref:configurer/index.adoc[Gateway configuration guide].
 * **Platform administrator**: you choose and run the artifacts, then keep them healthy, observable, persistent, and upgradable.
 Start at xref:admin/index.adoc[Platform administration guide].
 
-The xref:overview/first-run.adoc[First run] tutorial belongs to none of the three tracks and is the recommended first step if Praxis is new to you.
-xref:architecture/life-of-a-request.adoc[How Praxis works] explains the request path behind these pieces, and xref:reference/configuration.adoc[Reference] records the configuration keys, filters, API paths, and build defaults.
+xref:architecture/life-of-a-request.adoc[Life of a request] explains the request path behind these pieces, and xref:reference/configuration.adoc[Configuration quick reference] records the configuration keys, filters, API paths, and build defaults.
 
 == What the parts are
 
@@ -117,5 +117,8 @@ The projects release independently: the Praxis and Praxis AI artifacts embed dif
 The guide pins each project at its release tag and names the Praxis snapshot the AI release embeds, so gateway runtime pages describe the code the AI image runs.
 
 xref:overview/versions-and-support.adoc[Versions and support status] lists the pinned versions and what each project supports.
+
+New to Praxis?
+Start with xref:overview/first-run.adoc[First run], then return to the track that matches your work.
 
 include::ROOT:partial$baseline-note.adoc[]
