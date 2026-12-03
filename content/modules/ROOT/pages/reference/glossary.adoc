@@ -33,7 +33,7 @@
 This glossary gives the short meaning of each term and links to the page that owns it.
 
 Cluster::
-A named group of upstream endpoints that share one load-balancing strategy and optionally one health check (`praxis:docs/filters/http/traffic_management/load_balancer.md:32`).
+A named group of upstream endpoints that share one load-balancing strategy and optionally one health check.
 Each cluster selects its strategy independently, and the default is `round_robin` (see xref:../architecture/routing-and-backends.adoc[Routing and backend selection]).
 
 Control plane::

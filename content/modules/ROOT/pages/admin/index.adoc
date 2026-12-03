@@ -32,8 +32,8 @@ A platform administrator runs the Praxis proxy and the Praxis AI gateway as cont
 You choose the release artifact and tag, mount and validate its configuration, start the instance, check its health, apply configuration changes, and replace the artifact when you upgrade.
 The gateway configurer decides what the YAML says; you decide which artifact runs it, how it is mounted and started, and how it stays healthy.
 Both artifacts share the Praxis runtime and the same lifecycle, so one operational track covers them, and the cost is the version skew covered below.
-Praxis is a Rust-based framework for building proxy servers, and Praxis AI is an AI gateway built on it (`praxis:README.md:11`, `ai:README.md:9-13`).
-Praxis supplies the proxy runtime, listeners, TLS, load balancing, and filter framework, and Praxis AI packages the AI filters and server on top of it (`ai:README.md:96-101`).
+Praxis is a Rust-based framework for building proxy servers, and Praxis AI is an AI gateway built on it.
+Praxis supplies the proxy runtime, listeners, TLS, load balancing, and filter framework, and Praxis AI packages the AI filters and server on top of it.
 
 == The instance lifecycle
 
@@ -41,33 +41,33 @@ A deployment moves through the same stages whether it runs the proxy or the gate
 The deployment pages start both images as containers with `podman`.
 
 The instance validates a configuration before the first start, and a running instance validates each change before it applies it.
-`--validate` runs the startup parsing and validation path, including filter pipeline construction and ordering checks, and binds no listener ports (`praxis-ai-core:docs/operating/configuration.md:23-39`).
-The standalone proxy exposes the same flag (`praxis:docs/operating/configuration.md:24-42`).
+`--validate` runs the startup parsing and validation path, including filter pipeline construction and ordering checks, and binds no listener ports.
+The standalone proxy exposes the same flag.
 
-At start, the AI image mounts its configuration read-only and passes the path with `-c` (`ai:docs/getting-started/quickstart.md:61-89`).
-The standalone image entrypoint already runs `praxis -c /etc/praxis/config.yaml` (`praxis:Containerfile:85-90`).
+At start, the AI image mounts its configuration read-only and passes the path with `-c`.
+The standalone image entrypoint already runs `praxis -c /etc/praxis/config.yaml`.
 
 Each image carries a built-in health endpoint.
-The standalone image answers `/healthy` on port 9902 (`praxis:docs/release.md:205-219`), and the AI image answers it on port 9901 (`ai:docs/developing/release.md:235-252`).
+The standalone image answers `/healthy` on port 9902, and the AI image answers it on port 9901.
 
-A running instance watches its configuration file, validates a change, and swaps filter pipelines atomically without a restart (`praxis-ai-core:docs/operating/configuration.md:54-61`).
-An invalid file leaves the old configuration in service (`praxis-ai-core:docs/operating/configuration.md:54-61`).
-Listener address changes, TLS configuration changes, and the `admin` section need a restart (`praxis-ai-core:docs/operating/configuration.md:77-93`), and stateful filters reset on reload (`praxis-ai-core:docs/operating/configuration.md:115-116`).
-The standalone proxy documents the same reload behavior (`praxis:docs/operating/configuration.md:63-114`).
+A running instance watches its configuration file, validates a change, and swaps filter pipelines atomically without a restart.
+An invalid file leaves the old configuration in service.
+Listener address changes, TLS configuration changes, and the `admin` section need a restart, and stateful filters reset on reload.
+The standalone proxy documents the same reload behavior.
 
 == Where configuration ends and administration begins
 
 The gateway configurer owns the YAML semantics described in the xref:../configurer/index.adoc[Gateway configuration guide].
 You own the running instance: the artifact, the mounted file, the ports, the health checks, and the reload or restart that applies a change.
-The boundary is visible at startup, because a configuration that names a filter the binary was built without fails with an unknown filter type error (`ai:docs/features.md:120-125`).
+The boundary is visible at startup, because a configuration that names a filter the binary was built without fails with an unknown filter type error.
 The artifact's build profile and the configuration therefore have to agree.
-A change can also be valid YAML and still need a restart, and that restart belongs to you (`praxis-ai-core:docs/operating/configuration.md:77-93`).
+A change can also be valid YAML and still need a restart, and that restart belongs to you.
 
 == The track in order
 
 The first two pages deploy the two artifacts.
 The next six pages operate a deployed instance.
-The last two cover the optional AI Grid Network (AGN), which connects inference providers across Kubernetes clusters and publishes routing state for Praxis AI gateways (`grid:README.md:3-10`), and diagnosis.
+The last two cover the optional AI Grid Network (AGN), which connects inference providers across Kubernetes clusters and publishes routing state for Praxis AI gateways, and diagnosis.
 
 * xref:./deploy-proxy.adoc[Deploy the standalone proxy] chooses and pins the Praxis {praxis-version} image, mounts a configuration, validates it, starts the proxy, and exposes it without the admin surface.
 * xref:./deploy-gateway.adoc[Deploy the AI gateway] chooses the standard or experimental Praxis AI image, mounts its configuration, starts it, checks health, and sends a first request.
@@ -82,31 +82,31 @@ The last two cover the optional AI Grid Network (AGN), which connects inference 
 
 == The artifacts this track runs
 
-Both deployment pages start from released container images on GitHub Container Registry: `ghcr.io/praxis-proxy/praxis` for the proxy (`praxis:docs/release.md:107-122`) and `ghcr.io/praxis-proxy/ai` for the gateway (`ai:docs/developing/release.md:103-118`).
+Both deployment pages start from released container images on GitHub Container Registry: `ghcr.io/praxis-proxy/praxis` for the proxy and `ghcr.io/praxis-proxy/ai` for the gateway.
 Each release publishes version tags and moving tags.
-Praxis publishes `:<version>` and `:sha-<hash>` when the tag is pushed, then advances `:<major>.<minor>` and `:latest` only after a stable release is published (`praxis:docs/release.md:138-160`).
-Praxis AI lists `sha-<hash>`, `:<version>`, `:<major>.<minor>`, `:latest`, nightly, and branch tags (`ai:docs/developing/release.md:120-133`).
-Praxis publishes a nightly tag and dated nightly tags as well (`praxis:docs/release.md:138-147`).
+Praxis publishes `:<version>` and `:sha-<hash>` when the tag is pushed, then advances `:<major>.<minor>` and `:latest` only after a stable release is published.
+Praxis AI lists `sha-<hash>`, `:<version>`, `:<major>.<minor>`, `:latest`, nightly, and branch tags.
+Praxis publishes a nightly tag and dated nightly tags as well.
 
-The proxy artifact choice is the standard image or the `-fips` variant, which every standard publish also pushes under the same tags (`praxis:docs/release.md:149-153`).
+The proxy artifact choice is the standard image or the `-fips` variant, which every standard publish also pushes under the same tags.
 The gateway adds a third variant.
-Every AI run that pushes a standard image also pushes an `-experimental` and a `-fips` variant under the same tag (`ai:docs/developing/release.md:135-146`).
-The standard AI image is built from `full`, which currently contains `standard`, and managed Responses, Conversations, their stores, and the agentic loop are experimental and off by default (`ai:docs/features.md:78-83`).
-The {ai-experimental-image} image is built with `full,openai-all,store-all`, which adds the experimental OpenAI groups and the SQLite and PostgreSQL store backends, but no other experimental filters (`ai:docs/developing/release.md:135-142`).
-Store-backed groups need a store backend at runtime (`ai:docs/features.md:115-118`).
+Every AI run that pushes a standard image also pushes an `-experimental` and a `-fips` variant under the same tag.
+The standard AI image is built from `full`, which currently contains `standard`, and managed Responses, Conversations, their stores, and the agentic loop are experimental and off by default.
+The {ai-experimental-image} image is built with `full,openai-all,store-all`, which adds the experimental OpenAI groups and the SQLite and PostgreSQL store backends, but no other experimental filters.
+Store-backed groups need a store backend at runtime.
 The xref:./persistence.adoc[Persistence, retention, and recovery] page requires that image and a store backend.
 
 == Two releases, two Praxis snapshots
 
 The two artifacts do not run the same Praxis code.
-Praxis AI {ai-version} pins the Praxis snapshot `{praxis-ai-core-commit-short}` and Praxis Policy Engine {ai-ppe-version} (`ai:Cargo.lock:4035-4037`, `ai:Cargo.toml:132`).
-The Praxis Policy Engine is the policy evaluator for Praxis that covers standard policy use cases as well as AI inference and agents (`policy:README.md:12-13`).
-The standalone Praxis {praxis-version} image embeds the policy engine at {praxis-ppe-version} (`praxis:Cargo.toml:77`).
+Praxis AI {ai-version} pins the Praxis snapshot `{praxis-ai-core-commit-short}` and Praxis Policy Engine {ai-ppe-version}.
+The Praxis Policy Engine is the policy evaluator for Praxis that covers standard policy use cases as well as AI inference and agents.
+The standalone Praxis {praxis-version} image embeds the policy engine at {praxis-ppe-version}.
 A gateway page in this track describes the snapshot the AI image embeds, and the proxy page describes the Praxis release.
 The xref:../overview/versions-and-support.adoc[Versions and support status] page states the full baseline.
 
 == Status and limits
 
-Praxis marks every 0.x release unsupported and labels that line alpha (`praxis:SECURITY.md:3-7`).
-Praxis AI is alpha software (`ai:docs/getting-started/quickstart.md:3-4`).
-AGN is a technical preview (`grid:README.md:8-10`).
+Praxis marks every 0.x release unsupported and labels that line alpha.
+Praxis AI is alpha software.
+AGN is a technical preview.

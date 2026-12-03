@@ -199,7 +199,7 @@ podman exec praxis-ai wget -qO- http://127.0.0.1:9901/healthy
 If the first check fails on a cold start, wait a few seconds and run it again.
 The image exposes the proxy on 8080 and the admin listener on 9901, and its built-in health check probes `http://127.0.0.1:9901/healthy` (ai:docs/developing/release.md:235-254).
 The configuration controls the listener addresses, so use the `admin.metrics_address` your configuration sets (praxis-ai-core:docs/operating/configuration.md:133-146).
-This sequence assumes the deployment from xref:./deploy-gateway.adoc, whose container runs with `--rm`, so `podman stop` removes it and releases the name (`ai:docs/getting-started/quickstart.md:78-89`, `ai:docs/getting-started/quickstart.md:124-127`).
+This sequence assumes the deployment from xref:./deploy-gateway.adoc, whose container runs with `--rm`, so `podman stop` removes it and releases the name.
 
 . Check readiness.
 +
@@ -220,7 +220,7 @@ A passing health check does not prove the upgrade serves requests.
 Validate the configuration and then send the request path your deployment serves.
 ====
 
-If the deployment uses the response store or another stateful filter, check its upgrade rules before the upgrade; the store's schema upgrade is recreate-only (`ai:docs/operations/store/schema-migration.md:3-5`) and a mixed-version rolling upgrade is unsupported (`ai:docs/architecture/response-store.md:299-303`).
+If the deployment uses the response store or another stateful filter, check its upgrade rules before the upgrade; the store's schema upgrade is recreate-only and a mixed-version rolling upgrade is unsupported.
 xref:./persistence.adoc[Persistence, retention, and recovery] covers the store and xref:./config-lifecycle.adoc[Configuration lifecycle] covers reload and restart behavior.
 
 == Roll back the gateway

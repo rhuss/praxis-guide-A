@@ -87,7 +87,7 @@ podman run --rm \
 
 A configuration that names a filter the binary was built without fails at startup with an unknown filter type error.
 That is why the candidate is validated with the image that runs the instance.
-The gateway image also publishes `-experimental` and `-fips` variants under the same tag (`ai:docs/developing/release.md:135-146`).
+The gateway image also publishes `-experimental` and `-fips` variants under the same tag.
 
 == Apply a reloadable change
 
@@ -239,13 +239,13 @@ These changes need a restart and are logged as a warning:
 These changes are rejected, the reload fails, and nothing changes:
 
 * a protocol change from HTTP to TCP or back on an existing listener, because its handler runs only filters of the protocol it started with
-* grouped TCP listeners (same upstream, cluster, and timeouts) whose `filter_chains` or `max_connections` disagree (`praxis-ai-core:docs/operating/configuration.md:100-101`)
+* grouped TCP listeners (same upstream, cluster, and timeouts) whose `filter_chains` or `max_connections` disagree
 * a change to a bound TCP listener's `upstream`, `cluster`, `tcp_session_timeout_ms`, or `tcp_max_duration_secs`, removal of a bound TCP listener, or a change to `insecure_options.allow_private_upstreams` while TCP listeners exist
 * a change to a bound HTTP listener's `forward_proxy` block on a forward-proxy build, including adding or removing it, removal of a bound listener that has one, or a change to `insecure_options.allow_private_upstreams` while a bound listener has an enabled block
 
 A protocol change stays refused until it is reverted or the process restarts.
-The TCP service captures its settings at startup, and in the gateway snapshot the CONNECT runtime captures its settings when the handler starts, so the reload cannot apply a change to them (`praxis-ai-core:docs/operating/configuration.md:108-113`).
-The standalone {praxis-version} snapshot does not include CONNECT and refuses such a reload preemptively (`praxis:docs/operating/configuration.md:137-143`).
+The TCP service captures its settings at startup, and in the gateway snapshot the CONNECT runtime captures its settings when the handler starts, so the reload cannot apply a change to them.
+The standalone {praxis-version} snapshot does not include CONNECT and refuses such a reload preemptively.
 
 Stateful filters reset on reload.
 Expect a brief burst window for rate limiters and a closed circuit for circuit breakers right after a reload.
@@ -260,7 +260,7 @@ A change to a cluster's `max_entries`, `ttl`, or eviction policy starts that clu
 Only the unhealthy flag carries over for endpoint health, not the failure count, so new probes must confirm recovery before such an endpoint rejoins rotation.
 When a reload changes what key-value entries mean, clear or rewrite them through the admin API.
 
-The gateway's response store, when built with the experimental store groups, reloads by generation: the serving runtime provisions and validates the replacement generation, the watcher swaps the pipeline only after that succeeds, and the old generation keeps its leases until request-held references drain (`ai:docs/architecture/response-store.md:84-88`).
+The gateway's response store, when built with the experimental store groups, reloads by generation: the serving runtime provisions and validates the replacement generation, the watcher swaps the pipeline only after that succeeds, and the old generation keeps its leases until request-held references drain.
 It requires a restart when a reload would expand an active in-memory SQLite Responses store into a combined Responses and Conversations topology, because the replacement pool would be a different transient database and the active store state would be lost.
 xref:./persistence.adoc[Persistence, retention, and recovery] covers that store and its other reload and restart rules.
 

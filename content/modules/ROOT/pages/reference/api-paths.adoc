@@ -108,21 +108,21 @@ A cell takes the status of the feature's main path; `gap` wins when any accepted
 | Anthropic Messages
 | Native passthrough, plus translation to Chat Completions.
 | Native `passthrough`; translation `lossy`, with stream termination and mid-stream failure `gap`.
-| Native `passthrough`; translation: client function tools `translated` and provider-hosted tools `rejected`; the MCP connector is refused for a cluster tagged non-`anthropic` and forwarded for an untagged or `anthropic` cluster (`ai:docs/anthropic-messages.md:88-95`), and the Chat Completions translation refuses it unless `anthropic_mcp_connector` resolved it earlier (`ai:docs/anthropic-messages.md:564-568`).
+| Native `passthrough`; translation: client function tools `translated` and provider-hosted tools `rejected`; the MCP connector is refused for a cluster tagged non-`anthropic` and forwarded for an untagged or `anthropic` cluster, and the Chat Completions translation refuses it unless `anthropic_mcp_connector` resolved it earlier.
 | `n/a`; the client API has no such concept.
 | Standard.
 
 | Model Context Protocol (MCP)
 | Classified and routed; with a `servers` key the filter also brokers a static tool catalog.
 | SSE replies in broker handshakes are parsed by the shared conforming parser.
-| The broker answers `initialize`, aggregates `tools/list` across servers, and routes `tools/call` by catalog entry when `backend_sessions` is configured; otherwise `tools/call` returns JSON-RPC `-32601` (`ai:docs/architecture/agentic-protocols.md:86-100`).
+| The broker answers `initialize`, aggregates `tools/list` across servers, and routes `tools/call` by catalog entry when `backend_sessions` is configured; otherwise `tools/call` returns JSON-RPC `-32601`.
 | Broker session state: with `backend_sessions`, each gateway session and server pair maps to a backend session in an in-memory map.
 | Standard; MCP tool execution inside managed Responses needs `{ai-experimental-image}`.
 
 | Agent-to-Agent (A2A)
 | Classified and routed by task; no translation.
 | The SSE scanner extracts task routes incrementally from streaming methods.
-| Eleven known A2A methods across four known families plus `Unknown`, with a streaming flag per method (`ai:docs/architecture/agentic-protocols.md:266-270`).
+| Eleven known A2A methods across four known families plus `Unknown`, with a streaming flag per method.
 | Optional task-ownership routing keeps an in-process task-to-cluster map with TTL expiry.
 | Standard.
 |===
@@ -167,7 +167,7 @@ Translation support is per filter: the Anthropic Messages surface uses `anthropi
 
 | Chat Completions to Anthropic Messages
 | A streaming companion filter is registered.
-| No feature-by-feature rows; the translator's response content covers text, image, and tool blocks (`ai:docs/anthropic-messages.md:360`).
+| No feature-by-feature rows; the translator's response content covers text, image, and tool blocks.
 | No rows.
 | Registered but outside the matrix's feature rows; omission is not a claim that the adapter is unsupported.
 |===
@@ -240,7 +240,7 @@ The {ai-experimental-image} image is the same Containerfile built with `full,ope
 |===
 
 The Responses filters that the matrix names, including `openai_responses_to_chat_completions`, are gated on `openai-responses`, and the agentic loop needs `openai-agentic-loop` in addition, so selecting `experimental` alone enables neither.
-The Anthropic Messages, Vertex Gemini, Azure AI, and Bedrock Converse translation filters are registered without an experimental feature gate (`ai:filters/src/register.rs:184-189`), and the Bedrock filter is behind `aws-sigv4-filter`, which is part of `standard`.
+The Anthropic Messages, Vertex Gemini, Azure AI, and Bedrock Converse translation filters are registered without an experimental feature gate, and the Bedrock filter is behind `aws-sigv4-filter`, which is part of `standard`.
 A configuration that names a filter the binary was built without fails at startup with an unknown filter type error.
 
 == Next steps

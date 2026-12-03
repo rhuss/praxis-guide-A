@@ -37,27 +37,27 @@
 // ai:docs/filters/providers/callout_credentials.md:6-12
 // ai:docs/filters/providers/credential_inject.md:6-10
 
-Praxis uses TLS at two boundaries: a listener terminates TLS for clients, and a cluster connects to backends over TLS (`praxis-ai-core:docs/operating/tls.md:37-40`, `praxis-ai-core:docs/operating/tls.md:164-166`).
-Both the standalone proxy and the Praxis AI gateway configure those boundaries with Praxis core `tls` blocks, and the two images run different Praxis snapshots (`praxis:docs/operating/tls.md:37-41`, `praxis-ai-core:docs/operating/tls.md:37-40`).
-The choice follows the trust boundaries: clients may need TLS to the gateway, and the backend may need its own encrypted or authenticated leg (`praxis-ai-core:docs/operating/tls.md:37-40`, `praxis-ai-core:docs/operating/tls.md:164-166`).
+Praxis uses TLS at two boundaries: a listener terminates TLS for clients, and a cluster connects to backends over TLS.
+Both the standalone proxy and the Praxis AI gateway configure those boundaries with Praxis core `tls` blocks, and the two images run different Praxis snapshots.
+The choice follows the trust boundaries: clients may need TLS to the gateway, and the backend may need its own encrypted or authenticated leg.
 This page terminates TLS on a listener, sets the minimum protocol version, requires client certificates, verifies upstream certificates, and tests each leg of a chain.
 It ends with the TLS transport that carries provider and callout credentials.
 xref:../configurer/credentials.adoc[Provider credentials and secrets] configures those credentials.
 
 == Which snapshot runs which behavior
 
-The standalone proxy {praxis-version} runs the `praxis` snapshot, and the Praxis AI gateway {ai-version} runs the `praxis-ai-core` snapshot (`ai:Cargo.lock:4035-4037`).
-Listener TLS and cluster TLS are core configuration, and both snapshots document them (`praxis:docs/operating/tls.md:37-41`, `praxis:docs/operating/tls.md:196-201`, `praxis-ai-core:docs/operating/tls.md:37-40`, `praxis-ai-core:docs/operating/tls.md:164-166`).
+The standalone proxy {praxis-version} runs the `praxis` snapshot, and the Praxis AI gateway {ai-version} runs the `praxis-ai-core` snapshot.
+Listener TLS and cluster TLS are core configuration, and both snapshots document them.
 The snapshots differ in how a full configuration reload is triggered.
-The standalone documentation describes graceful restart through SIGHUP with FD passing, which reloads all configuration including certificates and drains in-flight connections (`praxis:docs/operating/tls.md:97-102`).
-The gateway documentation says to restart through the process supervisor and reserves SIGHUP for configuration reload handling, not as a graceful-restart signal (`praxis-ai-core:docs/operating/tls.md:90-93`).
+The standalone documentation describes graceful restart through SIGHUP with FD passing, which reloads all configuration including certificates and drains in-flight connections.
+The gateway documentation says to restart through the process supervisor and reserves SIGHUP for configuration reload handling, not as a graceful-restart signal.
 
 == Terminate TLS on a listener
 
 A listener with a `tls` block terminates TLS for its clients.
-Files are PEM, and the certificate file may include the full chain (`praxis-ai-core:docs/operating/tls.md:39-40`).
-The standalone snapshot documents the same file format (`praxis:docs/operating/tls.md:39-41`).
-A termination setup uses an HTTPS listener and a plain HTTP upstream (`praxis-ai-core:examples/configs/protocols/tls-termination.yaml:1-5`).
+Files are PEM, and the certificate file may include the full chain.
+The standalone snapshot documents the same file format.
+A termination setup uses an HTTPS listener and a plain HTTP upstream.
 
 . Generate a local development certificate pair with `mkcert`.
 +
@@ -70,7 +70,7 @@ mkcert localhost 127.0.0.1
 ----
 // expect: exit 0
 +
-The TLS documentation uses `mkcert` for a local pair and points `cert_path` and `key_path` at its files (`praxis-ai-core:docs/operating/tls.md:49-55`).
+The TLS documentation uses `mkcert` for a local pair and points `cert_path` and `key_path` at its files.
 
 . Add `tls.certificates` to the listener.
 +
@@ -87,7 +87,7 @@ listeners:
           key_path: ./localhost+1-key.pem
 ----
 +
-This is the listener from the termination example (`praxis-ai-core:examples/configs/protocols/tls-termination.yaml:12-20`).
+This is the listener from the termination example.
 
 . Send an HTTPS request through the listener.
 +
@@ -99,12 +99,12 @@ curl https://localhost:8443/
 ----
 // expect: exit 0
 +
-The example's test request uses the same request (`praxis-ai-core:examples/configs/protocols/tls-termination.yaml:10`).
+The example's test request uses the same request.
 
 == Set the minimum TLS version
 
-`min_version` sets the minimum protocol version: `tls12`, the default, or `tls13` (`praxis-ai-core:docs/operating/tls.md:97-98`).
-The standalone snapshot documents the same default and values (`praxis:docs/operating/tls.md:104-108`).
+`min_version` sets the minimum protocol version: `tls12`, the default, or `tls13`.
+The standalone snapshot documents the same default and values.
 
 . Set `min_version: tls13` on the listener.
 +
@@ -117,7 +117,7 @@ The standalone snapshot documents the same default and values (`praxis:docs/oper
       min_version: tls13
 ----
 +
-The version-constraint example uses this block (`praxis-ai-core:examples/configs/protocols/tls-version-constraint.yaml:37-41`).
+The version-constraint example uses this block.
 
 . Request the listener with TLS 1.3.
 +
@@ -129,7 +129,7 @@ curl --tlsv1.3 https://localhost:8443/
 ----
 // expect: exit 0
 +
-The example marks this request as the one that succeeds (`praxis-ai-core:examples/configs/protocols/tls-version-constraint.yaml:29`).
+The example marks this request as the one that succeeds.
 
 . Request the listener with TLS 1.2.
 +
@@ -140,19 +140,19 @@ Check: the handshake is rejected because TLS 1.2 is below the minimum.
 curl --tlsv1.2 --tls-max 1.2 https://localhost:8443/
 ----
 +
-The example marks this request as rejected (`praxis-ai-core:examples/configs/protocols/tls-version-constraint.yaml:30`).
+The example marks this request as rejected.
 
 == Require client certificates on a listener
 
-`client_ca` and `client_cert_mode` require or request client certificates (`praxis-ai-core:docs/operating/tls.md:100-112`).
+`client_ca` and `client_cert_mode` require or request client certificates.
 The `client_cert_mode` values are:
 
-* `none` does not request a client certificate and is the default (`praxis-ai-core:docs/operating/tls.md:104-108`).
-* `request` asks for a certificate but allows connections without one (`praxis-ai-core:docs/operating/tls.md:104-108`).
-* `require` rejects connections without a valid client certificate (`praxis-ai-core:docs/operating/tls.md:104-108`).
+* `none` does not request a client certificate and is the default.
+* `request` asks for a certificate but allows connections without one.
+* `require` rejects connections without a valid client certificate.
 
-`client_ca` is required when the mode is `request` or `require`, and setting `client_ca` with mode `none` is rejected at validation rather than ignored (`praxis-ai-core:docs/operating/tls.md:110-112`).
-The standalone snapshot documents the same rule (`praxis:docs/operating/tls.md:121-125`).
+`client_ca` is required when the mode is `request` or `require`, and setting `client_ca` with mode `none` is rejected at validation rather than ignored.
+The standalone snapshot documents the same rule.
 
 . Add the client CA and require a client certificate.
 +
@@ -167,7 +167,7 @@ The standalone snapshot documents the same rule (`praxis:docs/operating/tls.md:1
       client_cert_mode: require
 ----
 +
-This is the listener from the listener mTLS example (`praxis-ai-core:examples/configs/protocols/tls-mtls-listener.yaml:19-25`).
+This is the listener from the listener mTLS example.
 
 . Send a request with a client certificate.
 +
@@ -179,37 +179,37 @@ curl --cert client.pem --key client-key.pem --cacert ca.pem https://localhost:84
 ----
 // expect: exit 0
 +
-The example states that connections without a client certificate are rejected at the TLS layer (`praxis-ai-core:examples/configs/protocols/tls-mtls-listener.yaml:3-5`), and its usage line runs the same request (`praxis-ai-core:examples/configs/protocols/tls-mtls-listener.yaml:9-12`).
+The example states that connections without a client certificate are rejected at the TLS layer, and its usage line runs the same request.
 
 == Certificate selection, revocation, and rotation
 
-With several certificates on one listener, the SNI picks the certificate (`praxis-ai-core:docs/operating/tls.md:59`).
-Entries with `server_names` match those hostnames, and wildcards like `*.example.com` match single-level subdomains (`praxis-ai-core:docs/operating/tls.md:59-61`).
-Mark exactly one entry `default: true` as the fallback for unmatched SNI (`praxis-ai-core:docs/operating/tls.md:61-62`).
-An entry without `server_names` that is not `default: true` is rejected as ambiguous, and with no default entry, unmatched SNI is rejected (`praxis-ai-core:docs/operating/tls.md:62-64`).
-The multi-certificate example shows three entries with a default fallback (`praxis-ai-core:examples/configs/protocols/tls-multi-cert.yaml:16-36`).
+With several certificates on one listener, the SNI picks the certificate.
+Entries with `server_names` match those hostnames, and wildcards like `*.example.com` match single-level subdomains.
+Mark exactly one entry `default: true` as the fallback for unmatched SNI.
+An entry without `server_names` that is not `default: true` is rejected as ambiguous, and with no default entry, unmatched SNI is rejected.
+The multi-certificate example shows three entries with a default fallback.
 
-Add `crl_paths` to `client_ca` to reject client certificates listed in a CRL (`praxis-ai-core:docs/operating/tls.md:116-118`).
-Each path points to a PEM-encoded CRL file, and paths containing `..` are rejected at validation (`praxis-ai-core:docs/operating/tls.md:116-118`).
-CRL checking applies only to listener client authentication, so `tls.ca.crl_paths` on a cluster is rejected at validation (`praxis-ai-core:docs/operating/tls.md:132-134`).
-CRLs are checked for the whole chain, a certificate whose issuer has no CRL is rejected when CRLs are configured, and a CRL past its `nextUpdate` is still accepted (`praxis-ai-core:docs/operating/tls.md:136-142`).
-CRL and CA files reload only on listeners with exactly one certificate and `hot_reload` not set to `false` (`praxis-ai-core:docs/operating/tls.md:144-146`).
-Listeners with client authentication and TLS hot-reload disable TLS 1.2 and TLS 1.3 session resumption, including in `request` mode (`praxis-ai-core:docs/operating/tls.md:148-155`).
-Static mTLS listeners and listeners without client authentication keep session resumption (`praxis-ai-core:docs/operating/tls.md:148-155`).
-After a CA replacement, the `CertificateRequest` still advertises the old CA names until restart, so rotate with a CA bundle that holds both the old and the new CA (`praxis-ai-core:docs/operating/tls.md:157-160`).
+Add `crl_paths` to `client_ca` to reject client certificates listed in a CRL.
+Each path points to a PEM-encoded CRL file, and paths containing `..` are rejected at validation.
+CRL checking applies only to listener client authentication, so `tls.ca.crl_paths` on a cluster is rejected at validation.
+CRLs are checked for the whole chain, a certificate whose issuer has no CRL is rejected when CRLs are configured, and a CRL past its `nextUpdate` is still accepted.
+CRL and CA files reload only on listeners with exactly one certificate and `hot_reload` not set to `false`.
+Listeners with client authentication and TLS hot-reload disable TLS 1.2 and TLS 1.3 session resumption, including in `request` mode.
+Static mTLS listeners and listeners without client authentication keep session resumption.
+After a CA replacement, the `CertificateRequest` still advertises the old CA names until restart, so rotate with a CA bundle that holds both the old and the new CA.
 
-Hot-reload is on by default for single-certificate listeners, and multi-certificate SNI listeners are excluded automatically (`praxis-ai-core:docs/operating/tls.md:66-69`).
-Set `hot_reload: false` to turn it off (`praxis-ai-core:docs/operating/tls.md:69`).
-Hot-reload is compiled in by the `config-reload` build feature, which is on by default; a binary built without it serves the certificate statically (`praxis-ai-core:docs/operating/tls.md:69-72`).
-The proxy watches the certificate and key files and swaps in the new certificate atomically after a 500ms debounce (`praxis-ai-core:docs/operating/tls.md:74-77`).
-Existing connections are unaffected, and only new handshakes use the rotated certificate (`praxis-ai-core:docs/operating/tls.md:74-77`).
-The gateway documentation also describes a ten-second fallback poll for a filesystem that emits no event (`praxis-ai-core:docs/operating/tls.md:79-83`).
-If the new certificate fails to parse, the proxy logs a warning and keeps serving the previous one, retrying with exponential backoff up to 60s (`praxis-ai-core:docs/operating/tls.md:85-88`).
-On the gateway, to reload all configuration, restart through the process supervisor; the gateway reserves SIGHUP for configuration reload handling (`praxis-ai-core:docs/operating/tls.md:90-93`).
-The standalone snapshot documents the same 500ms debounce and failed-parse handling (`praxis:docs/operating/tls.md:62-95`).
-It instead describes graceful restart through SIGHUP with FD passing (`praxis:docs/operating/tls.md:97-102`).
+Hot-reload is on by default for single-certificate listeners, and multi-certificate SNI listeners are excluded automatically.
+Set `hot_reload: false` to turn it off.
+Hot-reload is compiled in by the `config-reload` build feature, which is on by default; a binary built without it serves the certificate statically.
+The proxy watches the certificate and key files and swaps in the new certificate atomically after a 500ms debounce.
+Existing connections are unaffected, and only new handshakes use the rotated certificate.
+The gateway documentation also describes a ten-second fallback poll for a filesystem that emits no event.
+If the new certificate fails to parse, the proxy logs a warning and keeps serving the previous one, retrying with exponential backoff up to 60s.
+On the gateway, to reload all configuration, restart through the process supervisor; the gateway reserves SIGHUP for configuration reload handling.
+The standalone snapshot documents the same 500ms debounce and failed-parse handling.
+It instead describes graceful restart through SIGHUP with FD passing.
 
-Praxis warns at startup if a private key is group or world readable (`praxis-ai-core:docs/operating/tls.md:206`).
+Praxis warns at startup if a private key is group or world readable.
 
 . Restrict the private key permissions.
 +
@@ -222,31 +222,31 @@ chown praxis:praxis /etc/praxis/tls/key.pem
 ----
 // expect: exit 0
 +
-The TLS documentation gives these commands and says to keep private keys out of version control and off unencrypted disk (`praxis-ai-core:docs/operating/tls.md:208-214`).
+The TLS documentation gives these commands and says to keep private keys out of version control and off unencrypted disk.
 
-Praxis uses rustls, which supports only TLS 1.2 and 1.3 and has no weak cipher suites (`praxis-ai-core:docs/operating/tls.md:218-219`).
-rustls picks suites automatically unless the listener TLS block sets `cipher_suites`, and then only the listed suites are offered (`praxis-ai-core:docs/operating/tls.md:219-220`).
-An empty list is rejected at validation, and TLS 1.2 suites cannot be used when `min_version` is `tls13` (`praxis-ai-core:docs/operating/tls.md:220-222`).
+Praxis uses rustls, which supports only TLS 1.2 and 1.3 and has no weak cipher suites.
+rustls picks suites automatically unless the listener TLS block sets `cipher_suites`, and then only the listed suites are offered.
+An empty list is rejected at validation, and TLS 1.2 suites cannot be used when `min_version` is `tls13`.
 
-Pingora enforces a hardcoded 60-second TLS handshake timeout (`praxis-ai-core:docs/operating/tls.md:200-202`).
-For a total TCP and TLS connection budget, set `total_connection_timeout_ms` on the cluster (`praxis-ai-core:docs/operating/tls.md:200-202`).
+Pingora enforces a hardcoded 60-second TLS handshake timeout.
+For a total TCP and TLS connection budget, set `total_connection_timeout_ms` on the cluster.
 
 == Connect to upstreams over TLS
 
-Add `tls:` to a cluster to connect to its endpoints over TLS (`praxis-ai-core:docs/operating/tls.md:164-166`).
-`sni` sets the backend SNI hostname, and `verify` controls certificate verification with a default of `true` (`praxis-ai-core:docs/operating/tls.md:164-166`).
-The standalone snapshot documents the same `verify` default (`praxis:docs/operating/tls.md:196-201`).
-A verifying cluster without `sni` needs `authority: { from: endpoint }`, which verifies each endpoint against its own hostname or an IP endpoint against the certificate's IP SAN (`praxis-ai-core:docs/operating/tls.md:168-170`).
-The alternative `insecure_options.allow_tls_without_sni` takes the name from the cluster's fixed `authority` or the client's `Host` header (`praxis-ai-core:docs/operating/tls.md:170-173`).
+Add `tls:` to a cluster to connect to its endpoints over TLS.
+`sni` sets the backend SNI hostname, and `verify` controls certificate verification with a default of `true`.
+The standalone snapshot documents the same `verify` default.
+A verifying cluster without `sni` needs `authority: { from: endpoint }`, which verifies each endpoint against its own hostname or an IP endpoint against the certificate's IP SAN.
+The alternative `insecure_options.allow_tls_without_sni` takes the name from the cluster's fixed `authority` or the client's `Host` header.
 
 [WARNING]
 ====
-Enabling `insecure_options.allow_tls_without_sni` lets the client's `Host` header pick which name the backend must prove, and the security guidance says to set `tls.sni` instead (`praxis-ai-core:docs/operating/security-hardening.md:206-214`).
+Enabling `insecure_options.allow_tls_without_sni` lets the client's `Host` header pick which name the backend must prove, and the security guidance says to set `tls.sni` instead.
 ====
 
-Upstream CA trust is chosen in this order: the per-cluster CA (`tls.ca.ca_path`), the global CA (`runtime.upstream_ca_file`), and the system trust store (`praxis-ai-core:docs/operating/tls.md:187-192`).
-The global CA replaces the system trust store rather than adding to it, so a deployment that trusts both a private CA and public CAs needs a combined PEM bundle (`praxis-ai-core:docs/operating/tls.md:194-196`).
-The upstream CA file example documents `runtime.upstream_ca_file` in its comments and describes the replacement (`praxis-ai-core:examples/configs/protocols/upstream-ca-file.yaml:1-21`).
+Upstream CA trust is chosen in this order: the per-cluster CA (`tls.ca.ca_path`), the global CA (`runtime.upstream_ca_file`), and the system trust store.
+The global CA replaces the system trust store rather than adding to it, so a deployment that trusts both a private CA and public CAs needs a combined PEM bundle.
+The upstream CA file example documents `runtime.upstream_ca_file` in its comments and describes the replacement.
 
 . Add TLS and the backend SNI to the cluster.
 +
@@ -261,8 +261,8 @@ The upstream CA file example documents `runtime.upstream_ca_file` in its comment
               - "127.0.0.1:9443"
 ----
 +
-This is the cluster from the re-encryption example (`praxis-ai-core:examples/configs/protocols/tls-http-reencrypt.yaml:34-40`).
-The example's usage line generates a backend certificate and starts an HTTPS backend on `127.0.0.1:9443` (`praxis-ai-core:examples/configs/protocols/tls-http-reencrypt.yaml:10-12`).
+This is the cluster from the re-encryption example.
+The example's usage line generates a backend certificate and starts an HTTPS backend on `127.0.0.1:9443`.
 
 . Test the re-encrypted leg through the HTTPS listener.
 +
@@ -274,10 +274,10 @@ curl --fail-with-body https://localhost:8443/
 ----
 // expect: exit 0
 +
-The example describes the flow as a terminated client TLS session and a new TLS session to the backend (`praxis-ai-core:examples/configs/protocols/tls-http-reencrypt.yaml:1-7`), and its usage line runs the same request, with `--fail-with-body` added for the check (`praxis-ai-core:examples/configs/protocols/tls-http-reencrypt.yaml:14`).
+The example describes the flow as a terminated client TLS session and a new TLS session to the backend, and its usage line runs the same request, with `--fail-with-body` added for the check.
 
-To present a client certificate to upstreams, add `client_cert` with `cert_path` and `key_path` to the cluster's `tls` block (`praxis-ai-core:examples/configs/protocols/tls-mtls-upstream.yaml:31-38`).
-The core TLS documentation points upstream mTLS at the mTLS examples (`praxis-ai-core:docs/operating/tls.md:175-176`).
+To present a client certificate to upstreams, add `client_cert` with `cert_path` and `key_path` to the cluster's `tls` block.
+The core TLS documentation points upstream mTLS at the mTLS examples.
 
 . Add a client certificate to the cluster.
 +
@@ -292,13 +292,13 @@ The core TLS documentation points upstream mTLS at the mTLS examples (`praxis-ai
               - "127.0.0.1:9443"
 ----
 +
-This is the cluster from the upstream mTLS example (`praxis-ai-core:examples/configs/protocols/tls-mtls-upstream.yaml:33-40`).
+This is the cluster from the upstream mTLS example.
 +
 [WARNING]
 ====
-`verify: false` disables upstream certificate verification, and `insecure_options.allow_tls_no_verify: true` is required to accept it; without that flag, `verify: false` is a validation error (`praxis-ai-core:docs/developing/getting-started.md:210-211`).
-The verification-disabled example restricts this setting to development and testing with self-signed certificates (`praxis-ai-core:examples/configs/protocols/tls-verify-disabled.yaml:1-5`).
-The mTLS examples also set `insecure_options.allow_private_endpoints: true` for their local backends (`praxis-ai-core:examples/configs/protocols/tls-mtls-upstream.yaml:13-15`, `praxis-ai-core:examples/configs/protocols/tls-mtls-both.yaml:13-15`).
+`verify: false` disables upstream certificate verification, and `insecure_options.allow_tls_no_verify: true` is required to accept it; without that flag, `verify: false` is a validation error.
+The verification-disabled example restricts this setting to development and testing with self-signed certificates.
+The mTLS examples also set `insecure_options.allow_private_endpoints: true` for their local backends.
 ====
 
 . Test the upstream mTLS leg through a plain HTTP listener.
@@ -311,12 +311,12 @@ curl --fail-with-body http://localhost:8080/
 ----
 // expect: exit 0
 +
-The example states that the backend requires mutual TLS (`praxis-ai-core:examples/configs/protocols/tls-mtls-upstream.yaml:1-8`), and its usage line runs the same request, with `--fail-with-body` added for the check (`praxis-ai-core:examples/configs/protocols/tls-mtls-upstream.yaml:11`).
+The example states that the backend requires mutual TLS, and its usage line runs the same request, with `--fail-with-body` added for the check.
 
 == Test a full mTLS chain
 
-The mTLS-both example combines listener mTLS and upstream mTLS (`praxis-ai-core:examples/configs/protocols/tls-mtls-both.yaml:1-8`).
-The listener requires a client certificate, and the cluster presents its own client certificate (`praxis-ai-core:examples/configs/protocols/tls-mtls-both.yaml:17-47`).
+The mTLS-both example combines listener mTLS and upstream mTLS.
+The listener requires a client certificate, and the cluster presents its own client certificate.
 
 . Configure mTLS on the listener and the cluster.
 +
@@ -358,7 +358,7 @@ insecure_options:
   allow_tls_no_verify: true
 ----
 +
-This is the full mTLS example (`praxis-ai-core:examples/configs/protocols/tls-mtls-both.yaml:13-47`).
+This is the full mTLS example.
 
 . Send a request with the client certificate.
 +
@@ -370,21 +370,21 @@ curl --fail-with-body --cert client.pem --key client-key.pem --cacert ca.pem htt
 ----
 // expect: exit 0
 +
-The example's usage line runs the same request, with `--fail-with-body` added for the check (`praxis-ai-core:examples/configs/protocols/tls-mtls-both.yaml:11`).
+The example's usage line runs the same request, with `--fail-with-body` added for the check.
 
 == TLS for provider and callout credentials
 
-The gateway injects provider credentials on upstream requests (`ai:docs/filters/providers/credential_inject.md:6-10`).
-On the gateway, the quickstart routes to its provider through a cluster with `tls.sni` (`ai:docs/getting-started/quickstart.md:51-52`).
-For operator-configured callout targets, the target is a cluster name, and the cluster supplies endpoints, load balancing, TLS (pinned CA, client certificate, SNI), timeouts, private-address policy, and `credential_injection` (`ai:docs/architecture/outbound-callouts.md:62-65`).
-Upstream cluster connections are not direct callouts; they use the core Praxis endpoint and TLS policy (`ai:docs/architecture/outbound-callouts.md:53-54`).
-Production callouts use `SubRequestClient`, which inherits TLS from the process-wide Pingora and praxis-tls provider installed at startup (`ai:docs/architecture/outbound-callouts.md:87-90`).
-Callouts and upstream cluster connections share that TLS stack, so no filter selects its own TLS backend (`ai:docs/architecture/outbound-callouts.md:87-90`).
-The gateway treats an outbound target, its resolved socket addresses, and the credentials attached to the request as one trust decision, and credentials stay bound to the validated target origin (`ai:docs/architecture/outbound-callouts.md:3-12`).
-Per-user callout secrets come from ingress headers through `callout_credentials` (`ai:docs/filters/providers/callout_credentials.md:6`).
-Every configured `source_header` is trusted-boundary-owned input, and the filter strips the source headers before they reach any upstream (`ai:docs/filters/providers/callout_credentials.md:10`).
-Place the filter once in the outer request chain, before body pre-read callouts and any `iterative_request_router` (`ai:docs/filters/providers/callout_credentials.md:12`).
-On RHEL and OpenShift FIPS builds, the system OpenSSL provider enforces approved cipher suites and algorithms on every outbound connection (`ai:docs/architecture/outbound-callouts.md:92-93`).
+The gateway injects provider credentials on upstream requests.
+On the gateway, the quickstart routes to its provider through a cluster with `tls.sni`.
+For operator-configured callout targets, the target is a cluster name, and the cluster supplies endpoints, load balancing, TLS (pinned CA, client certificate, SNI), timeouts, private-address policy, and `credential_injection`.
+Upstream cluster connections are not direct callouts; they use the core Praxis endpoint and TLS policy.
+Production callouts use `SubRequestClient`, which inherits TLS from the process-wide Pingora and praxis-tls provider installed at startup.
+Callouts and upstream cluster connections share that TLS stack, so no filter selects its own TLS backend.
+The gateway treats an outbound target, its resolved socket addresses, and the credentials attached to the request as one trust decision, and credentials stay bound to the validated target origin.
+Per-user callout secrets come from ingress headers through `callout_credentials`.
+Every configured `source_header` is trusted-boundary-owned input, and the filter strips the source headers before they reach any upstream.
+Place the filter once in the outer request chain, before body pre-read callouts and any `iterative_request_router`.
+On RHEL and OpenShift FIPS builds, the system OpenSSL provider enforces approved cipher suites and algorithms on every outbound connection.
 
 xref:../configurer/credentials.adoc[Provider credentials and secrets] configures the credential injection and the callout credential slots.
 

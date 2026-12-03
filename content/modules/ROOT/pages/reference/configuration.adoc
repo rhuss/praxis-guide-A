@@ -87,7 +87,7 @@ A TCP listener that routes via `upstream` or `cluster` may omit `filter_chains`.
 
 The default configuration binds to `127.0.0.1:8080`.
 `max_connections` caps concurrent requests on an HTTP listener and concurrent connections on a TCP listener.
-Each HTTP listener has its own cap, and TCP listeners with the same upstream, cluster, and timeouts share one cap (`praxis-ai-core:docs/operating/configuration.md:306-314`, `praxis:docs/operating/capacity-planning.md:81`, `praxis:crates/protocol/src/http/pingora/handler/mod.rs:157-158`, `praxis:crates/protocol/src/http/pingora/handler/with_body.rs:212-224`, `praxis:crates/protocol/src/tcp/groups.rs:92-96,109-116`).
+Each HTTP listener has its own cap, and TCP listeners with the same upstream, cluster, and timeouts share one cap.
 
 == Filter chains and filters
 
