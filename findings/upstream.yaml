@@ -1,0 +1,330 @@
+# Upstream findings collected by cc-guide runs; file them with /guide:upstream.
+findings:
+- id: UF-1
+  source: ai
+  kind: doc-drift
+  locations:
+  - ref: examples/configs/openai/responses/response-store.yaml:48-50
+  - ref: docs/architecture/response-store.md:95-111
+  summary: The response-store example says the store is lazily initialized and a provisioning
+    failure makes the filter a no-op, while the architecture page says the provisioner
+    creates pools eagerly and a terminal failure stops startup.
+  evidence: final review deferred table; progress Task 29
+  status: drafted
+  reverified_commit: dde6219568f55d95d47a5d6be3c679ca7bee04d9
+  note: 're-verification at dde6219: examples/configs/openai/responses/response-store.yaml:48-50
+    has no recorded quote, re-verify it by hand; docs/architecture/response-store.md:95-111
+    has no recorded quote, re-verify it by hand'
+- id: UF-2
+  source: praxis-ai-core
+  kind: stale-reference
+  locations:
+  - ref: docs/security/policy-enforcement.md:220-221
+  summary: The policy enforcement page links docs/content/getting-started/quickstart.md,
+    which does not exist in the pinned policy repository; the file is docs/content/quickstart.md.
+  evidence: final review deferred table; progress Task 31
+  status: dropped
+  reverified_commit: 7904923cf4ee79aa729a5e831e428e4fc28f9396
+  note: 'fixed at policy e104c35: docs/content/getting-started/quickstart.md now exists'
+- id: UF-3
+  source: policy
+  kind: doc-drift
+  locations:
+  - ref: docs/content/guides/auditing.md:29-40
+  - ref: docs/content/guides/auditing.md:612
+  summary: The auditing page says a reached verdict is emitted and a request denied
+    before the pipeline still produces a record, while the troubleshooting heading
+    says a denied request produces no record.
+  evidence: final review deferred table; progress Task 34
+  status: drafted
+  reverified_commit: e104c35fc053554d5d3095898dd7e360c6990933
+  note: 're-verification at e104c35: docs/content/auditing.md no longer exists; docs/content/auditing.md
+    no longer exists'
+- id: UF-4
+  source: praxis-ai-core
+  kind: doc-drift
+  locations:
+  - ref: docs/operating/load-balancing.md:5
+  - ref: docs/operating/configuration.md:817-820
+  summary: The load-balancing page says top-level clusters feed health checks only,
+    while the configuration page says they also feed /api/stats and startup key-permission
+    checks.
+  evidence: final review deferred table; progress Task 35
+  status: drafted
+  reverified_commit: 7904923cf4ee79aa729a5e831e428e4fc28f9396
+  note: 're-verification at 7904923: docs/operating/load-balancing.md:5 has no recorded
+    quote, re-verify it by hand; docs/operating/configuration.md:685-687 has no recorded
+    quote, re-verify it by hand'
+- id: UF-5
+  source: praxis-ai-core
+  kind: doc-drift
+  locations:
+  - ref: docs/filters/http/traffic_management/endpoint_selector.md:48
+  - ref: docs/filters/http/traffic_management/endpoint_selector.md:30
+  summary: The endpoint selector example shows strip_header true with a comment that
+    it is the default, while the field table states no default.
+  evidence: final review deferred table; progress Task 35
+  status: drafted
+  reverified_commit: 7904923cf4ee79aa729a5e831e428e4fc28f9396
+  note: 're-verification at 7904923: docs/filters/http/traffic_management/endpoint_selector.md:48
+    has no recorded quote, re-verify it by hand; docs/filters/http/traffic_management/endpoint_selector.md:30
+    has no recorded quote, re-verify it by hand'
+- id: UF-6
+  source: ai
+  kind: doc-drift
+  locations:
+  - ref: docs/features.md:118-122
+  - ref: server/Cargo.toml:70
+  summary: The experimental opt-in list omits anthropic-mcp-connector-filter, while
+    the server manifest gates that filter with the experimental marker.
+  evidence: final review deferred table; progress Task 36
+  status: drafted
+  reverified_commit: dde6219568f55d95d47a5d6be3c679ca7bee04d9
+  note: 're-verification at dde6219: docs/features.md:118-122 has no recorded quote,
+    re-verify it by hand; server/Cargo.toml:70 has no recorded quote, re-verify it
+    by hand'
+- id: UF-7
+  source: ai
+  kind: stale-reference
+  locations:
+  - ref: docs/features.md:111
+  - ref: docs/filters/reference.md:73-94
+  - ref: filters/src/register.rs:157
+  summary: The feature table names openai_mcp_streaming_selector, which the generated
+    filter reference omits, while register.rs registers openai_chat_completions_to_bedrock_converse
+    without a matching reference row.
+  evidence: final review deferred table; progress Task 36
+  status: drafted
+  reverified_commit: dde6219568f55d95d47a5d6be3c679ca7bee04d9
+  note: 're-verification at dde6219: docs/features.md:103 has no recorded quote, re-verify
+    it by hand; docs/filters/reference.md:73-94 has no recorded quote, re-verify it
+    by hand; filters/src/register.rs:398-408 has no recorded quote, re-verify it by
+    hand'
+- id: UF-8
+  source: ai
+  kind: doc-drift
+  locations:
+  - ref: docs/features.md:123
+  - ref: Cargo.toml:128
+  summary: The features page calls basic-auth-filter an experimental opt-in, while
+    the workspace dependency enables it on every AI build.
+  evidence: final review deferred table; progress Task 36
+  status: drafted
+  reverified_commit: dde6219568f55d95d47a5d6be3c679ca7bee04d9
+  note: 're-verification at dde6219: docs/features.md:123 has no recorded quote, re-verify
+    it by hand; Cargo.toml:128 has no recorded quote, re-verify it by hand'
+- id: UF-9
+  source: praxis
+  kind: missing-doc
+  locations:
+  - ref: examples/configs/operations/container-default.yaml:10
+  summary: The container example does not show how to mount a configuration into the
+    published image, although the entrypoint reads /etc/praxis/config.yaml.
+  evidence: The only standard-image run example is a docker run line with no mounts
+    and no tag source; the quickstart documents only a source build.
+  status: drafted
+  reverified_commit: 7904923cf4ee79aa729a5e831e428e4fc28f9396
+  note: 're-verification at 7904923: examples/configs/operations/container-default.yaml:10
+    has no recorded quote, re-verify it by hand'
+- id: UF-10
+  source: ai
+  kind: missing-doc
+  locations:
+  - ref: docs/getting-started/quickstart.md:24-57
+  - ref: Containerfile:154-157
+  - ref: server/src/default.yaml:11-14
+  summary: The quickstart configuration has no admin block, while the image health
+    check probes 127.0.0.1:9901 and the built-in default binds that listener, so the
+    container reports unhealthy with the quickstart file.
+  evidence: final review deferred table; progress Task 39
+  status: drafted
+  reverified_commit: dde6219568f55d95d47a5d6be3c679ca7bee04d9
+  note: 're-verification at dde6219: docs/getting-started/quickstart.md:24-57 has
+    no recorded quote, re-verify it by hand; Containerfile:154-157 has no recorded
+    quote, re-verify it by hand; server/src/default.yaml:11-14 has no recorded quote,
+    re-verify it by hand'
+- id: UF-11
+  source: ai
+  kind: doc-drift
+  locations:
+  - ref: docs/architecture/opentelemetry.md:5-12
+  - ref: server/Cargo.toml:82
+  - ref: filters/Cargo.toml:102
+  summary: The OpenTelemetry page prescribes --features opentelemetry, but the AI
+    feature forwards only an empty marker and no core exporter feature, so the documented
+    command enables AI spans without a core OTLP exporter.
+  evidence: final review deferred table; progress Task 41
+  status: drafted
+  reverified_commit: dde6219568f55d95d47a5d6be3c679ca7bee04d9
+  note: 're-verification at dde6219: docs/architecture/opentelemetry.md:5-12 has no
+    recorded quote, re-verify it by hand; server/Cargo.toml:82 has no recorded quote,
+    re-verify it by hand; filters/Cargo.toml:102 has no recorded quote, re-verify
+    it by hand'
+- id: UF-12
+  source: ai
+  kind: missing-doc
+  locations:
+  - ref: docs/architecture/response-store.md:224-228
+  summary: The store documentation gives SQLite backup guidance but no PostgreSQL
+    backup or restore command and no schedule for either backend.
+  evidence: final review deferred table; progress Task 43
+  status: drafted
+  reverified_commit: dde6219568f55d95d47a5d6be3c679ca7bee04d9
+  note: 're-verification at dde6219: docs/architecture/response-store.md:224-228 has
+    no recorded quote, re-verify it by hand'
+- id: UF-13
+  source: ai
+  kind: stale-reference
+  locations:
+  - ref: docs/operations/fips.md:36
+  - ref: docs/operations/fips.md:121
+  summary: The FIPS page uses 0.3.0-fips in its example tag and podman command, against
+    the pinned 0.13.0 release line.
+  evidence: final review deferred table; progress Task 45
+  status: drafted
+  reverified_commit: dde6219568f55d95d47a5d6be3c679ca7bee04d9
+  note: 're-verification at dde6219: docs/operations/fips.md:36 has no recorded quote,
+    re-verify it by hand; docs/operations/fips.md:121 has no recorded quote, re-verify
+    it by hand'
+- id: UF-14
+  source: praxis
+  kind: doc-drift
+  locations:
+  - ref: docs/operating/build-features.md:179-181
+  - ref: docs/operating/build-features.md:46-54
+  summary: The build-features page says every experimental feature is off by default,
+    while the default policy-builtins bundle enables the experimental rate limiter
+    and a default build logs the warning.
+  evidence: final review deferred table; progress Task 51
+  status: drafted
+  reverified_commit: 7904923cf4ee79aa729a5e831e428e4fc28f9396
+  note: 're-verification at 7904923: docs/operating/build-features.md:179-181 has
+    no recorded quote, re-verify it by hand; docs/operating/build-features.md:46-54
+    has no recorded quote, re-verify it by hand'
+- id: UF-15
+  source: grid
+  kind: doc-drift
+  locations:
+  - ref: docs/fips.md:24
+  - ref: docs/fips.md:33-34
+  summary: The FIPS page gives grid-overlay-sync:<version>-fips as an image name,
+    while the following text says the overlay-sync image uses the same tag as grid-operator:<version>-fips.
+  evidence: final review deferred table; progress Task 51
+  status: drafted
+  reverified_commit: 2e91c876ab917641facf9459fdddbb43c2631004
+  note: 're-verification at 2e91c87: docs/fips.md:24 has no recorded quote, re-verify
+    it by hand; docs/fips.md:33-34 has no recorded quote, re-verify it by hand'
+clusters:
+- id: UC-1
+  source: ai
+  title: Response store docs contradict the example on provisioning
+  rationale: The example and the architecture page describe opposite initialization
+    and failure behavior for the same store.
+  status: drafted
+  accepted: true
+  findings:
+  - UF-1
+  run: 2026-12-03-upstream
+- id: UC-2
+  source: ai
+  title: Feature tables and filter reference disagree
+  rationale: Three separate rows describe build membership or filters differently
+    from the manifests and the generated reference.
+  status: drafted
+  accepted: true
+  findings:
+  - UF-6
+  - UF-7
+  - UF-8
+  run: 2026-12-03-upstream
+- id: UC-3
+  source: ai
+  title: Quickstart container fails its own health check
+  rationale: The quickstart configuration omits the admin listener that the image
+    health check probes.
+  status: drafted
+  accepted: true
+  findings:
+  - UF-10
+  run: 2026-12-03-upstream
+- id: UC-4
+  source: ai
+  title: The documented OpenTelemetry build enables no exporter
+  rationale: The prescribed feature enables AI spans but does not forward the core
+    OTLP feature.
+  status: drafted
+  accepted: true
+  findings:
+  - UF-11
+  run: 2026-12-03-upstream
+- id: UC-5
+  source: ai
+  title: Smaller documentation and reference fixes
+  rationale: A missing PostgreSQL backup procedure and a stale FIPS example tag are
+    independent small gaps.
+  status: drafted
+  accepted: true
+  findings:
+  - UF-12
+  - UF-13
+  run: 2026-12-03-upstream
+- id: UC-6
+  source: praxis-ai-core
+  title: Top-level cluster scope differs between two pages
+  rationale: One page says top-level clusters feed health checks only, while another
+    says they also feed stats and startup checks.
+  status: drafted
+  accepted: true
+  findings:
+  - UF-4
+  run: 2026-12-03-upstream
+- id: UC-7
+  source: praxis-ai-core
+  title: Endpoint selector disagrees on the strip_header default
+  rationale: The field table states no default, while the example marks true as the
+    default.
+  status: drafted
+  accepted: true
+  findings:
+  - UF-5
+  run: 2026-12-03-upstream
+- id: UC-8
+  source: praxis
+  title: Container example does not show a configuration mount
+  rationale: The published image reads /etc/praxis/config.yaml, but the only container
+    example runs without a mount.
+  status: drafted
+  accepted: true
+  findings:
+  - UF-9
+  run: 2026-12-03-upstream
+- id: UC-9
+  source: praxis
+  title: Experimental defaults contradict the policy-builtins bundle
+  rationale: The experimental section says every feature is off by default, while
+    the default policy bundle enables the experimental rate limiter.
+  status: drafted
+  accepted: true
+  findings:
+  - UF-14
+  run: 2026-12-03-upstream
+- id: UC-10
+  source: grid
+  title: FIPS overlay-sync image name is inconsistent
+  rationale: The table gives one image name, while the following text says the overlay-sync
+    image uses the operator tag.
+  status: drafted
+  accepted: true
+  findings:
+  - UF-15
+  run: 2026-12-03-upstream
+- id: UC-11
+  source: policy
+  title: Auditing page contradicts its troubleshooting section
+  rationale: The main text says a denied request produces a record, while the troubleshooting
+    heading says it produces none.
+  status: drafted
+  accepted: true
+  findings:
+  - UF-3
+  run: 2026-12-03-upstream
