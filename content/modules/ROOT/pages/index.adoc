@@ -4,6 +4,7 @@
 // praxis:README.md:11
 // praxis:docs/README.md:3-5
 // praxis:docs/features.md:5-12
+// praxis:docs/features.md:23-28
 // praxis:docs/features.md:235-255
 // praxis:Cargo.toml:29
 // praxis:Cargo.toml:77
@@ -20,7 +21,7 @@
 // ai:Cargo.lock:4035-4037
 // policy:README.md:12-17
 // policy:README.md:19-31
-// grid:README.md:3-9
+// grid:README.md:3-10
 // grid:README.md:44-46
 // grid:docs/architecture/overview.md:3-17
 // grid:docs/architecture/routing.md:888-891
@@ -31,28 +32,32 @@
 // ai:docs/filters/apis/openai_responses_to_chat_completions.md:6-14
 // ai:docs/filters/providers/credential_inject.md:6-10
 
-Praxis is for the moment when your applications and your providers stop speaking the same language.
+Praxis AI is for the moment when your applications and your providers stop speaking the same language.
 Your client already sends OpenAI Responses requests, but the model you need is served through Chat Completions.
 Or each application holds its own provider key, and you want one gateway to hold it instead.
 Or you need policy to decide which models and tools a caller may use, without adding a sidecar to every service.
 
 Praxis AI is the AI gateway for those cases.
-Clients keep their API shape while the gateway classifies each request, selects a provider, translates the protocol when it has to, replaces caller credentials with the provider secret, and applies policy in the same process (`ai:README.md:9-13`, `ai:README.md:41-52`, `ai:docs/filters/providers/credential_inject.md:6-10`, `praxis-ai-core:docs/filters/http/security/policy.md:6`).
+Clients keep their API shape while the gateway classifies each request, selects a provider, translates the protocol when it has to, and applies policy in the same process (`ai:README.md:9-13`, `ai:README.md:41-52`, `praxis-ai-core:docs/filters/http/security/policy.md:34`).
+The gateway also removes the caller credential and sets the provider one, so the client sends no provider credential (`ai:docs/filters/providers/credential_inject.md:6-10`).
 
-A few concrete shapes show what that means:
+Three cases make that concrete:
 
 * A Responses client reaches a Chat Completions backend, and the gateway converts requests and streaming responses back to the Responses shape (`ai:docs/filters/apis/openai_responses_to_chat_completions.md:6-14`).
-* The gateway holds the provider key and injects it upstream, so the client never receives it (`ai:docs/filters/providers/credential_inject.md:6-10`).
-* The policy filter runs in the gateway process, so authorization for a model or tool call stays on the request path (`praxis-ai-core:docs/filters/http/security/policy.md:6`).
-* Gateways in several Kubernetes clusters can select among providers across sites through the optional AI Grid Network (`grid:README.md:3-10`).
+* The gateway holds the provider key and injects it upstream, so the client sends no provider credential (`ai:docs/filters/providers/credential_inject.md:6-10`).
+* The policy filter runs in the gateway process, so authorization for a model or tool call stays on the request path (`praxis-ai-core:docs/filters/http/security/policy.md:34`).
+* Gateways in several Kubernetes clusters can select among providers across sites through the optional AI Grid Network, a control plane that shares provider routing state across clusters (`grid:README.md:3-10`).
+
+This guide takes you from a first proxied request to an AI gateway whose model and tool calls are protected by policy, on artifacts you run yourself.
 
 Praxis is the proxy framework underneath.
-It forwards HTTP and TCP traffic through a configurable filter pipeline, with routing, load balancing, and TLS built in (`praxis:README.md:11`, `praxis:docs/features.md:5-12`).
+It forwards HTTP and TCP traffic through a configurable filter pipeline, with routing, load balancing, and TLS built in (`praxis:README.md:11`, `praxis:docs/features.md:23-28`, `praxis:docs/features.md:235-255`).
 
 == Who this guide is for
 
 This guide has three reading paths.
-Each one assumes the artifact it needs is running and points to the administration track when it is not.
+The developer and configurer paths assume the artifact they need is running and point to the administration track when it is not.
+The administrator path starts by deploying it.
 
 * **Application developer**: you call the deployment from application code and want to choose an API path, authenticate, handle streams and tool calls, and diagnose a failing request.
 Start at xref:developer/index.adoc[Application developer guide].
@@ -62,11 +67,7 @@ Start at xref:configurer/index.adoc[Gateway configuration guide].
 Start at xref:admin/index.adoc[Platform administration guide].
 
 The xref:overview/first-run.adoc[First run] tutorial belongs to none of the three tracks and is the recommended first step if Praxis is new to you.
-
-The guide is verified against released artifacts.
-The standalone Praxis {praxis-version} release embeds Praxis Policy Engine {praxis-ppe-version}, while the Praxis AI {ai-version} release embeds Praxis Policy Engine {ai-ppe-version} and pins its own Praxis snapshot ({praxis-ai-core-commit-short}).
-A single version number does not describe both artifacts, so guidance written for one release can be wrong for the other.
-Each page is verified against the release tag of the artifact it describes.
+xref:architecture/life-of-a-request.adoc[How Praxis works] explains the request path behind these pieces, and xref:reference/configuration.adoc[Reference] records the configuration keys, filters, API paths, and build defaults.
 
 == What the parts are
 
@@ -116,10 +117,5 @@ The projects release independently: the Praxis and Praxis AI artifacts embed dif
 The guide pins each project at its release tag and names the Praxis snapshot the AI release embeds, so gateway runtime pages describe the code the AI image runs.
 
 xref:overview/versions-and-support.adoc[Versions and support status] lists the pinned versions and what each project supports.
-
-== Where to go next
-
-Start with xref:overview/first-run.adoc[First run] if Praxis is new to you, then pick the track that matches your work above.
-xref:overview/deployment-shapes.adoc[Choose your deployment shape] compares the three deployment paths.
 
 include::ROOT:partial$baseline-note.adoc[]
