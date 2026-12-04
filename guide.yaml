@@ -40,7 +40,7 @@ rigor: standard
 
 pages:
   enabled: true
-  url: https://ro14nd.de/praxis-guide/
+  url: https://ro14nd.de/praxis-guide-A/
 
 internal:
   enabled: false

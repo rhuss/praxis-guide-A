@@ -33,6 +33,13 @@
 // ai:docs/filters/apis/openai_responses_to_chat_completions.md:6-14
 // ai:docs/filters/providers/credential_inject.md:6-10
 
+[NOTE]
+====
+This guide is version A of an A/B experiment.
+Two versions of this Praxis guide were written from the same pinned sources, each with a different AI model: https://ro14nd.de/praxis-guide-A/[version A], the one you are reading, and https://ro14nd.de/praxis-guide-B/[version B].
+Please read both and tell me in the https://github.com/rhuss/praxis-guide-B/discussions/1[feedback discussion] which one serves you better, and why.
+====
+
 Praxis AI is for the moment when your applications and your providers stop speaking the same language.
 Your client already sends OpenAI Responses requests, but the model you need is served through Chat Completions.
 Or each application holds its own provider key, and you want one gateway to hold it instead.

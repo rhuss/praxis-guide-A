@@ -4,7 +4,7 @@ Date: 2026-12-03
 
 These proposals come from a source-verified review of the Praxis Guide. Each finding was checked against the pinned release and re-verified against the current default branch of the cited repository. Nothing has been filed. Each section is written to be usable as a GitHub issue body after the maintainer picks the ones worth pursuing.
 
-The guide itself is at https://ro14nd.de/praxis-guide/.
+The guide itself is at https://ro14nd.de/praxis-guide-A/.
 
 ## praxis-proxy/ai
 
